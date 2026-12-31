@@ -1,0 +1,231 @@
+// bhermes — a native Blood client for the Hermes Agent API server
+// (gateway/platforms/api_server.py: OpenAI-compatible /v1/chat/completions, /v1/models, /health).
+// Replaces the need for the Electron desktop app for plain chat: one static binary, zero deps beyond
+// Blood's own http/tls packages.
+namespace bhermes
+
+/// Escapes a string for a JSON string literal (", \, control chars).
+pub fn json_escape(s: str) -> str {
+    let b: [u8] = s.clone()
+    let out: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < b.len() {
+        let c: u8 = b[i]
+        if c == 34u8 { out.push(92u8); out.push(34u8) }
+        else if c == 92u8 { out.push(92u8); out.push(92u8) }
+        else if c == 10u8 { out.push(92u8); out.push(110u8) }
+        else if c == 13u8 { out.push(92u8); out.push(114u8) }
+        else if c == 9u8 { out.push(92u8); out.push(116u8) }
+        else { out.push(c) }
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+/// Builds the /v1/chat/completions request body (non-streaming).
+pub fn chat_body(model: str, prompt: str, session: str) -> str {
+    let sess: str = if session.len() > 0u64 { ",\"session_id\":\"${json_escape(session.clone())}\"" } else { "" }
+    "{\"model\":\"${json_escape(model.clone())}\",\"stream\":false${sess},\"messages\":[{\"role\":\"user\",\"content\":\"${json_escape(prompt.clone())}\"}]}"
+}
+
+/// Finds `"key":"` and returns the decoded JSON string that follows it ("" when absent).
+pub fn extract_str(json: str, key: str) -> str {
+    let needle: str = "\"${key}\":\""
+    let at: i64 = find_sub(json.clone(), needle.clone(), 0u64)
+    if at < 0i64 { return "".clone() }
+    let b: [u8] = json.clone()
+    let out: Vec<u8> = []
+    let i: u64 = (at.to_u64()) + needle.len()
+    while i < b.len() {
+        let c: u8 = b[i]
+        if c == 92u8 && i + 1u64 < b.len() {
+            let n: u8 = b[i + 1u64]
+            if n == 110u8 { out.push(10u8) }
+            else if n == 116u8 { out.push(9u8) }
+            else if n == 114u8 { out.push(13u8) }
+            else if n == 34u8 { out.push(34u8) }
+            else if n == 92u8 { out.push(92u8) }
+            else if n == 47u8 { out.push(47u8) }
+            else if n == 117u8 && i + 5u64 < b.len() {
+                let cp: u32 = hex4(b, i + 2u64)
+                push_utf8(mut out, cp)
+                i += 4u64
+            } else { out.push(n) }
+            i += 2u64
+            continue
+        }
+        if c == 34u8 { break }
+        out.push(c)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+fn hex_digit(c: u8) -> u32 {
+    if c >= 48u8 && c <= 57u8 { (c - 48u8).to_u32() }
+    else if c >= 97u8 && c <= 102u8 { (c - 97u8 + 10u8).to_u32() }
+    else if c >= 65u8 && c <= 70u8 { (c - 65u8 + 10u8).to_u32() }
+    else { 0u32 }
+}
+
+fn hex4(b: [u8], at: u64) -> u32 {
+    (hex_digit(b[at]) << 12u32) | (hex_digit(b[at + 1u64]) << 8u32) | (hex_digit(b[at + 2u64]) << 4u32) | hex_digit(b[at + 3u64])
+}
+
+/// Byte index of `needle` in `hay`, or -1.
+pub fn find_sub(hay: str, needle: str, from: u64) -> i64 {
+    let h: [u8] = hay.clone()
+    let n: [u8] = needle.clone()
+    if n.len() == 0u64 { return from.to_i64() }
+    if n.len() > h.len() { return -1i64 }
+    let i: u64 = from
+    while i + n.len() <= h.len() {
+        let ok: bool = true
+        let j: u64 = 0u64
+        while j < n.len() && ok {
+            if h[i + j] != n[j] { ok = false }
+            j += 1u64
+        }
+        if ok { return i.to_i64() }
+        i += 1u64
+    }
+    -1i64
+}
+
+/// Extracts the assistant message: OpenAI shape `choices[0].message.content`, or `content`
+/// from an /v1/responses shape, or `error.message`.
+pub fn reply_text(body: str) -> str {
+    let c: str = extract_str(body.clone(), "content".clone())
+    if c.len() > 0u64 { return c }
+    let m: str = extract_str(body.clone(), "message".clone())
+    if m.len() > 0u64 { return m }
+    body.clone()
+}
+
+fn env_or(key: str, fallback: str) -> str needs { std.sys.Env } {
+    match std.sys.Env.var(key.clone()) {
+        .Some(v) => if v.is_empty() { fallback.clone() } else { v.trim() },
+        .None => fallback.clone()
+    }
+}
+
+fn api_base() -> str needs { std.sys.Env } {
+    env_or("HERMES_API_URL".clone(), "http://127.0.0.1:8642".clone())
+}
+
+fn api_key() -> str needs { std.sys.Env } {
+    env_or("HERMES_API_KEY".clone(), "".clone())
+}
+
+fn do_get(url: str, key: str) -> Result<str, str> needs { http.Client } {
+    let r0 = http.ClientRequest.get(url.clone()).with_timeout(http.ClientTimeout { total_ms: 30_000 })
+    let r1: http.ClientRequest = if key.len() > 0u64 { try { r0.clone().with_bearer(key.clone())? } catch { _ => r0.clone() } } else { r0.clone() }
+    let resp: http.ClientResponse = try {
+        http.Client.execute(r1)?
+    } catch {
+        http.ClientError.Request { .. } => return .Err("cannot reach ${url}"),
+        http.ClientError.Response { .. } => return .Err("bad response from ${url}"),
+    }
+    let txt: str = try {
+        resp.text()?
+    } catch {
+        _ => return .Err("response is not UTF-8")
+    }
+    .Ok(txt)
+}
+
+fn do_post_json(url: str, key: str, body: str) -> Result<str, str> needs { http.Client } {
+    let r0 = http.ClientRequest.post(url.clone()).with_json_body(body.clone()).with_timeout(http.ClientTimeout { total_ms: 180_000 })
+    let r1: http.ClientRequest = if key.len() > 0u64 { try { r0.clone().with_bearer(key.clone())? } catch { _ => r0.clone() } } else { r0.clone() }
+    let resp: http.ClientResponse = try {
+        http.Client.execute(r1)?
+    } catch {
+        http.ClientError.Request { .. } => return .Err("cannot reach ${url}"),
+        http.ClientError.Response { .. } => return .Err("bad response from ${url}"),
+    }
+    let txt: str = try {
+        resp.text()?
+    } catch {
+        _ => return .Err("response is not UTF-8")
+    }
+    if !resp.is_ok() { return .Err("HTTP ${resp.status}: ${txt}") }
+    .Ok(txt)
+}
+
+fn usage() needs { std.sys.Stdio } {
+    out_line("bhermes — Hermes Agent API client (Blood)")
+    out_line("usage:")
+    out_line("  bhermes health                     GET /health")
+    out_line("  bhermes models                     GET /v1/models")
+    out_line("  bhermes chat \"prompt\" [--model M] [--session S]   POST /v1/chat/completions")
+    out_line("env: HERMES_API_URL (default http://127.0.0.1:8642), HERMES_API_KEY")
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host,
+        std.os.Libc,
+        http.DnsLookup,
+        http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }),
+    } {
+        let args: Vec<str> = std.os.args()
+        if args.len() == 0u64 { usage(); return 1u8 }
+        let cmd: str = args.get(0) ?? ""
+        let base: str = api_base()
+        let key: str = api_key()
+        if cmd == "health".clone() {
+            match do_get("${base}/health", key.clone()) {
+                .Ok(t) => { out_line(t); return 0u8 }
+                .Err(e) => { std.sys.Stdio.eprintln(e); return 2u8 }
+            }
+        }
+        if cmd == "models".clone() {
+            match do_get("${base}/v1/models", key.clone()) {
+                .Ok(t) => { out_line(t); return 0u8 }
+                .Err(e) => { std.sys.Stdio.eprintln(e); return 2u8 }
+            }
+        }
+        if cmd == "chat".clone() {
+            if args.len() < 2u64 { usage(); return 1u8 }
+            let prompt: str = args.get(1) ?? ""
+            let model: str = "hermes".clone()
+            let session: str = "".clone()
+            let i: u64 = 2u64
+            while i < args.len() {
+                let a: str = args.get(i) ?? ""
+                if a == "--model".clone() && i + 1u64 < args.len() { model = args.get(i + 1u64) ?? model; i += 2u64; continue }
+                if a == "--session".clone() && i + 1u64 < args.len() { session = args.get(i + 1u64) ?? ""; i += 2u64; continue }
+                i += 1u64
+            }
+            let body: str = chat_body(model.clone(), prompt.clone(), session.clone())
+            match do_post_json("${base}/v1/chat/completions", key.clone(), body.clone()) {
+                .Ok(t) => {
+                    out_line(reply_text(t))
+                    return 0u8
+                }
+                .Err(e) => { std.sys.Stdio.eprintln(e); return 2u8 }
+            }
+        }
+        if cmd == "help".clone() || cmd == "--help".clone() || cmd == "-h".clone() { usage(); return 0u8 }
+        if cmd == "--version".clone() { out_line("bhermes 0.1.0"); return 0u8 }
+        usage()
+        1u8
+    }
+}
+
+fn push_utf8(mut out: Vec<u8>, cp: u32) {
+    if cp < 128u32 {
+        out.push(cp.to_u8())
+    } else if cp < 2048u32 {
+        out.push((192u32 | (cp >> 6u32)).to_u8())
+        out.push((128u32 | (cp & 63u32)).to_u8())
+    } else {
+        out.push((224u32 | (cp >> 12u32)).to_u8())
+        out.push((128u32 | ((cp >> 6u32) & 63u32)).to_u8())
+        out.push((128u32 | (cp & 63u32)).to_u8())
+    }
+}
+
+fn out_line(s: str) needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out("${s}\n")? } catch { _ => () }
+}

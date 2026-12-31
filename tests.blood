@@ -1,0 +1,42 @@
+// tests.blood — unit tests for bhermes (Hermes API client in Blood).
+namespace bhermes
+
+test "json_escape escapes quotes, backslashes and control characters" {
+    assert json_escape("plain".clone()) == "plain"
+    assert json_escape("a\"b".clone()) == "a\\\"b"
+    assert json_escape("a\\b".clone()) == "a\\\\b"
+    assert json_escape("line1\nline2".clone()) == "line1\\nline2"
+    assert json_escape("tab\there".clone()) == "tab\\there"
+}
+
+test "chat_body builds a non-streaming chat completion with optional session" {
+    let b1: str = chat_body("hermes-4".clone(), "ping".clone(), "".clone())
+    assert std.text.contains(b1.clone(), "\"model\":\"hermes-4\"")
+    assert std.text.contains(b1.clone(), "\"stream\":false")
+    assert std.text.contains(b1.clone(), "\"content\":\"ping\"")
+    assert !std.text.contains(b1.clone(), "session_id")
+    let b2: str = chat_body("m".clone(), "say \"hi\"".clone(), "s-1".clone())
+    assert std.text.contains(b2.clone(), "\"session_id\":\"s-1\"")
+    assert std.text.contains(b2.clone(), "say \\\"hi\\\"")
+}
+
+test "extract_str decodes JSON string escapes including \\u00xx" {
+    let doc: str = "{\"content\":\"a\\nb\\t\\\"q\\\"\\u0041\"}"
+    assert extract_str(doc.clone(), "content".clone()) == "a\nb\t\"q\"A"
+    assert extract_str(doc.clone(), "missing".clone()) == ""
+}
+
+test "reply_text prefers content, then message, else returns the body" {
+    let chat: str = "{\"choices\":[{\"message\":{\"content\":\"hello\"}}]}"
+    assert reply_text(chat.clone()) == "hello"
+    let err: str = "{\"error\":{\"message\":\"bad key\"}}"
+    assert reply_text(err.clone()) == "bad key"
+    assert reply_text("not json".clone()) == "not json"
+}
+
+test "find_sub finds offsets and returns -1 for misses" {
+    assert find_sub("abcabc".clone(), "bc".clone(), 0u64) == 1i64
+    assert find_sub("abcabc".clone(), "bc".clone(), 2u64) == 4i64
+    assert find_sub("abc".clone(), "zz".clone(), 0u64) == -1i64
+    assert find_sub("abc".clone(), "abc".clone(), 0u64) == 0i64
+}
