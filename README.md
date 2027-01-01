@@ -127,6 +127,16 @@ orange input box with caret).
   `docs/models.png`, `docs/model_picked.png` (`model · deepseek-v4.1-flash`),
   `docs/palette.png` (`COMMANDS > set` → `settings`), `docs/settings.png` (api/model/store/sessions).
 
+## Desktop shell v0.4.3 — runs protocol (tool blocks + approvals), headless
+
+- `runs.blood`: `run_start` (POST `/v1/runs`), `run_event_name/lines/text/terminal` for SSE payloads
+  (`message.delta`, `tool.started`, `tool.completed`, `approval.request`, `subagent.*`, `run.completed`),
+  `run_approve` (POST `/v1/runs/{id}/approval` with `choice` + `request_id`), `run_stop`;
+- `stream.blood`: `stream_open_get` (GET SSE with bearer) and raw event capture `stream_take_events`;
+- CLI: `bhermes run <input> [--approve once|deny]` prints `● tool …` / `✓ tool …` / `⚠ approval …`, answers the approval, prints the assembled text;
+- tests: `runs_tests.blood` (5) → **57/57**; smoke `scripts/smoke_run.sh` → `SMOKE_RUN OK` (tool.started, tool.completed, approval.request→once, 2 deltas, run.completed; wire shows POST `/v1/runs` and `/v1/runs/r1/approval` with `"choice":"once"`).
+- window UI for run blocks/approval dialog is the next slice.
+
 **Boundaries (v0.3.0):** single blocking request (the window freezes while the API answers — no worker
 thread yet), no scroll wheel, no text selection/clipboard, no IME, no resize handling, fixed 900×560,
 one font (DejaVuSans), no tool-approval UI (`/v1/runs` not used yet).

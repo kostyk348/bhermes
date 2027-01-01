@@ -1,0 +1,150 @@
+// runs.blood — the /v1/runs family: start an agent run, read its SSE events, answer approvals.
+// Events (wire format): {"event":"message.delta","run_id":"…","timestamp":…,"delta":"…"},
+// {"event":"tool.started","tool":"…","preview":"…"}, {"event":"tool.completed","tool":"…","preview":"…"},
+// {"event":"approval.request","request_id":"…","command":"…","choices":[…]}, {"event":"run.completed"}.
+namespace bhermes
+
+/// Event name of a run SSE payload ("message.delta", "tool.started", …).
+pub fn run_event_name(data: str) -> str {
+    extract_str(data.clone(), "event".clone())
+}
+
+/// One-line description of an event for the log; "" for streamed text deltas.
+pub fn run_event_line(data: str) -> str {
+    let n: str = run_event_name(data.clone())
+    if n.len() == 0u64 { return "".clone() }
+    if n == "message.delta".clone() { return "".clone() }
+    if n == "tool.started".clone() {
+        let tool: str = extract_str(data.clone(), "tool".clone())
+        let prev: str = extract_str(data.clone(), "preview".clone())
+        return "● ${tool} ${prev}"
+    }
+    if n == "tool.completed".clone() {
+        let tool: str = extract_str(data.clone(), "tool".clone())
+        let prev: str = extract_str(data.clone(), "preview".clone())
+        return "✓ ${tool} ${prev}"
+    }
+    if n == "approval.request".clone() {
+        let cmd: str = extract_str(data.clone(), "command".clone())
+        let rid: str = extract_str(data.clone(), "request_id".clone())
+        return "⚠ approval ${rid}: ${cmd}"
+    }
+    if n == "approval.responded".clone() { return "✔ approval answered".clone() }
+    if n == "subagent.start".clone() { return "▶ subagent".clone() }
+    if n == "subagent.complete".clone() { return "■ subagent".clone() }
+    if n == "reasoning.available".clone() { return "… reasoning".clone() }
+    "· ${n}"
+}
+
+/// Text carried by an event (delta for message.delta, text for reasoning.available).
+pub fn run_event_text(data: str) -> str {
+    let n: str = run_event_name(data.clone())
+    if n == "message.delta".clone() { return extract_str(data.clone(), "delta".clone()) }
+    if n == "reasoning.available".clone() { return extract_str(data.clone(), "text".clone()) }
+    "".clone()
+}
+
+/// True for terminal events (run.completed / run.interrupted).
+pub fn run_event_terminal(data: str) -> bool {
+    let n: str = run_event_name(data.clone())
+    n == "run.completed".clone() || n == "run.interrupted".clone()
+}
+
+/// Request id of an approval.request event.
+pub fn run_request_id(data: str) -> str {
+    extract_str(data.clone(), "request_id".clone())
+}
+
+/// Shell command of an approval.request event.
+pub fn run_approval_command(data: str) -> str {
+    extract_str(data.clone(), "command".clone())
+}
+
+/// POSTs a JSON body with an optional bearer token; true on a 2xx response.
+fn run_post(url: str, key: str, body: str) -> bool needs { http.Client } {
+    let r0 = http.ClientRequest.post(url.clone()).with_json_body(body.clone()).with_timeout(http.ClientTimeout { total_ms: 30_000 })
+    let r1: http.ClientRequest = if key.len() > 0u64 { try { r0.clone().with_bearer(key.clone())? } catch { _ => r0.clone() } } else { r0.clone() }
+    let resp: http.ClientResponse = try {
+        http.Client.execute(r1)?
+    } catch {
+        http.ClientError.Request { .. } => return false,
+        http.ClientError.Response { .. } => return false,
+    }
+    resp.is_ok()
+}
+
+/// Starts a run: POST /v1/runs {"input":…,"session_id":…}; returns the run id.
+pub fn run_start(base: str, key: str, input: str, session_id: str) -> Result<str, str> needs { http.Client, std.sys.Clock } {
+    let b0: str = "{\"input\":\"${json_escape(input.clone())}\""
+    let b1: str = if session_id.len() > 0u64 { "${b0},\"session_id\":\"${json_escape(session_id.clone())}\"}" } else { "${b0}}" }
+    match do_post_json("${base}/v1/runs", key.clone(), b1.clone()) {
+        .Err(e) => .Err(e),
+        .Ok(resp) => {
+            let rid: str = extract_str(resp.clone(), "run_id".clone())
+            if rid.len() == 0u64 { .Err("no run_id in response".clone()) } else { .Ok(rid) }
+        }
+    }
+}
+
+/// Answers an approval: POST /v1/runs/{id}/approval {"choice":…,"request_id":…}.
+pub fn run_approve(base: str, key: str, run_id: str, choice: str, request_id: str) -> bool needs { http.Client } {
+    let body: str = "{\"choice\":\"${choice}\",\"request_id\":\"${json_escape(request_id.clone())}\"}"
+    run_post("${base}/v1/runs/${run_id}/approval", key.clone(), body.clone())
+}
+
+/// Stops a run: POST /v1/runs/{id}/stop.
+pub fn run_stop(base: str, key: str, run_id: str) -> bool needs { http.Client } {
+    run_post("${base}/v1/runs/${run_id}/stop", key.clone(), "{}".clone())
+}
+
+/// Headless run: start → read the event stream → auto-answer approvals with `choice` → print text.
+pub fn run_cli(base: str, key: str, input: str, choice: str) -> u8 needs { std.sys.Stdio, http.Client, std.sys.Clock } {
+    let rid: str = match run_start(base.clone(), key.clone(), input.clone(), "".clone()) {
+        .Ok(r) => r,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("run start failed: ${e}")
+            return 2u8
+        }
+    }
+    out_line("run ${rid}".clone())
+    match stream_open_get("${base}/v1/runs/${rid}/events", key.clone()) {
+        .Err(e) => {
+            std.sys.Stdio.eprintln("events stream failed: ${e}")
+            return 2u8
+        }
+        .Ok(s0) => {
+            let s: Stream = s0
+            let text: str = "".clone()
+            let done: bool = false
+            while !done {
+                let _ = stream_poll(mut s, 4096u64)
+                let evs: Vec<str> = stream_take_events(mut s)
+                let j: u64 = 0u64
+                while j < evs.len() {
+                    let data: str = evs.get(j) ?? ""
+                    let name: str = run_event_name(data.clone())
+                    if name == "message.delta".clone() {
+                        text = "${text}${run_event_text(data.clone())}"
+                    } else if name == "approval.request".clone() {
+                        let qid: str = run_request_id(data.clone())
+                        out_line(run_event_line(data.clone()))
+                        let ok: bool = run_approve(base.clone(), key.clone(), rid.clone(), choice.clone(), qid.clone())
+                        out_line("  -> ${choice} (${ok})".clone())
+                    } else if name.len() > 0u64 {
+                        let ln: str = run_event_line(data.clone())
+                        if ln.len() > 0u64 { out_line(ln.clone()) }
+                    }
+                    if run_event_terminal(data.clone()) { done = true }
+                    j += 1u64
+                }
+                if stream_done(mut s) { done = true }
+                if stream_failed(mut s) { done = true }
+            }
+            let fl: bool = stream_failed(mut s)
+            stream_close(move s)
+            if text.len() > 0u64 { out_line(text.clone()) }
+            if fl { return 2u8 }
+            0u8
+        }
+    }
+}

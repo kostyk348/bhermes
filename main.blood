@@ -272,6 +272,18 @@ pub fn main() -> u8 {
                 .Err(e) => { std.sys.Stdio.eprintln(e); return 2u8 }
             }
         }
+        if cmd == "run".clone() {
+            if args.len() < 2u64 { usage(); return 1u8 }
+            let prompt: str = args.get(1) ?? ""
+            let choice: str = "once".clone()
+            let ri: u64 = 2u64
+            while ri < args.len() {
+                let ra: str = args.get(ri) ?? ""
+                if ra == "--approve".clone() && ri + 1u64 < args.len() { choice = args.get(ri + 1u64) ?? choice; ri += 2u64; continue }
+                ri += 1u64
+            }
+            return run_cli(base.clone(), key.clone(), prompt.clone(), choice.clone())
+        }
         if cmd == "chat".clone() {
             if args.len() < 2u64 { usage(); return 1u8 }
             let prompt: str = args.get(1) ?? ""

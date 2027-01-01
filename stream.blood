@@ -11,10 +11,11 @@ pub struct SseAcc {
     text: str
     delta: str
     finished: bool
+    events: Vec<str>
 }
 
 pub fn sse_acc_new() -> SseAcc {
-    SseAcc { pending: "".clone(), offset: 0u64, raw: "".clone(), text: "".clone(), delta: "".clone(), finished: false }
+    SseAcc { pending: "".clone(), offset: 0u64, raw: "".clone(), text: "".clone(), delta: "".clone(), finished: false, events: [] }
 }
 
 /// Appends `chunk` to the stream, parses complete SSE events, collects delta text.
@@ -29,6 +30,7 @@ pub fn sse_feed(mut a: SseAcc, chunk: str, done: bool) -> bool {
     let i: u64 = 0u64
     while i < evs.len() {
         let ev: SseEvent = evs.get(i) ?? SseEvent { event: "".clone(), data: "".clone() }
+        a.events.push(ev.data.clone())
         let d: str = sse_delta_text(ev.data.clone())
         if d.len() > 0u64 { a.text = "${a.text}${d}" }
         i += 1u64
@@ -142,4 +144,31 @@ pub fn stream_raw_copy(mut s: Stream) -> str {
 /// Releases the body handle.
 pub fn stream_close(move s: Stream) needs { http.Client } {
     http.Client.close_body_quiet(move s.handle)
+}
+
+/// Opens a GET stream for `url` (e.g. /v1/runs/{id}/events) with an optional bearer token.
+pub fn stream_open_get(url: str, key: str) -> Result<Stream, str> needs { http.Client } {
+    let r0 = http.ClientRequest.get(url.clone()).with_timeout(http.ClientTimeout.streaming())
+    let r1: http.ClientRequest = if key.len() > 0u64 { try { r0.clone().with_bearer(key.clone())? } catch { _ => r0.clone() } } else { r0.clone() }
+    let opened: http.OpenedResponse = try {
+        http.Client.open(r1)?
+    } catch {
+        http.ClientError.Request { .. } => return .Err("cannot reach ${url}".clone()),
+        _ => return .Err("stream open failed".clone()),
+    }
+    let parts: (u16, http.ClientHeaders, http.BodyHandle) = http.OpenedResponse.into_parts(opened)
+    let code: u16 = parts.0
+    let h: http.BodyHandle = parts.2
+    if code != 200u16 {
+        http.Client.close_body_quiet(move h)
+        return .Err("HTTP ${code}".clone())
+    }
+    .Ok(Stream { handle: h, acc: sse_acc_new(), failed: "".clone(), status: code })
+}
+
+/// Returns and clears the raw `data:` payloads of all complete SSE events seen so far.
+pub fn stream_take_events(mut s: Stream) -> Vec<str> {
+    let out: Vec<str> = s.acc.events.clone()
+    s.acc.events = []
+    out
 }

@@ -1,0 +1,41 @@
+// runs_tests.blood — unit tests for /v1/runs event parsing.
+namespace bhermes
+
+test "run_event_name and terminal detection" {
+    let e: str = "{\"event\":\"run.completed\",\"run_id\":\"r1\",\"timestamp\":1}"
+    assert run_event_name(e.clone()) == "run.completed"
+    assert run_event_terminal(e.clone())
+    assert !run_event_terminal("{\"event\":\"message.delta\",\"delta\":\"x\"}".clone())
+}
+
+test "run_event_text reads delta and reasoning text" {
+    assert run_event_text("{\"event\":\"message.delta\",\"run_id\":\"r1\",\"delta\":\"hi \"}".clone()) == "hi "
+    assert run_event_text("{\"event\":\"reasoning.available\",\"text\":\"think\"}".clone()) == "think"
+    assert run_event_text("{\"event\":\"tool.started\",\"tool\":\"terminal\"}".clone()) == ""
+}
+
+test "run_event_line formats tool, approval and unknown events" {
+    let ts: str = "{\"event\":\"tool.started\",\"tool\":\"terminal\",\"preview\":\"ls -la\"}"
+    assert run_event_line(ts.clone()) == "● terminal ls -la"
+    let tc: str = "{\"event\":\"tool.completed\",\"tool\":\"terminal\",\"preview\":\"done\"}"
+    assert run_event_line(tc.clone()) == "✓ terminal done"
+    let ar: str = "{\"event\":\"approval.request\",\"request_id\":\"req1\",\"command\":\"rm -rf x\"}"
+    assert run_event_line(ar.clone()) == "⚠ approval req1: rm -rf x"
+    assert run_event_line("{\"event\":\"message.delta\",\"delta\":\"x\"}".clone()) == ""
+    assert run_event_line("{\"event\":\"run.completed\"}".clone()) == "· run.completed"
+    assert run_event_line("{\"event\":\"subagent.start\"}".clone()) == "▶ subagent"
+}
+
+test "approval fields are extracted" {
+    let ar: str = "{\"event\":\"approval.request\",\"request_id\":\"req9\",\"command\":\"curl example.com\",\"choices\":[\"once\",\"deny\"]}"
+    assert run_request_id(ar.clone()) == "req9"
+    assert run_approval_command(ar.clone()) == "curl example.com"
+}
+
+test "sse events list collects raw payloads for run parsing" {
+    let a: SseAcc = sse_acc_new()
+    let body: str = "data: {\"event\":\"message.delta\",\"delta\":\"a\"}\n\ndata: {\"event\":\"run.completed\"}\n\n"
+    let _ = sse_feed(mut a, body.clone(), true)
+    assert a.events.len() == 2u64
+    assert run_event_name(a.events.get(1u64) ?? "") == "run.completed"
+}
