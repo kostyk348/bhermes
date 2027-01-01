@@ -72,7 +72,7 @@ Electron → Blood mapping:
 | **M1** | sessions sidebar (GET /api/sessions), open session (GET …/messages), scroll, input history, Ctrl+N, clicks, pinned ★, restore last session | ✅ `bhermes` v0.4.0, `scripts/smoke_sessions.sh` + `docs/sessions.png` |
 | **M2** | SSE streaming end-to-end: `sse.blood` (11 tests) + `stream.blood` (`stream_open` via `http.Client.open`, `stream_poll` via `Client.read_body`, live token rendering, JSON fallback) | ✅ `smoke_stream.sh` + `docs/stream_chat.png` |
 | **M3** | markdown-lite (`md.blood`: `md_lines`, `md_wrap`, 9 tests) — wired into `chat_frame` (headings amber, bullets, quote, code green) | ✅ |
-| **M4** | session store (`sessions.blood`: load/save, last session, pin toggle, api create/delete/rename, 8 tests) — wired: last session restored on start, ★ pinned | ✅ |
+| **M4** | session store (`sessions.blood`) + UI: last session restored on start, ★ pinned, palette new/rename/delete session with prompt overlay | ✅ `smoke_sessions_ui.sh` |
 | **M5** | models picker (Ctrl+M, `/v1/models` → `parse_models`, chosen model kept in the store), command palette (Ctrl+K, 5 commands, filter), settings overlay | ✅ `smoke_palette.sh` + `docs/{models,model_picked,palette,settings}.png` |
 | **M6** | `/v1/runs` end-to-end: `runs.blood` + window run mode (palette `agent run`), coloured tool blocks (`●`/`✓`/`⚠`), APPROVAL dialog (o=once s=session a=always d=deny), streamed text | ✅ `smoke_run.sh` + `smoke_run_window.sh` (docs/approval.png, docs/run_blocks.png) |
 | **M7** | cron jobs view (`jobs.blood` parse_jobs/job_line, palette `jobs`, `window --jobs`, overlay) ✅; kanban/gateway views, plugin host, i18n ⏳ | 🚧 `smoke_jobs.sh` + docs/jobs.png |

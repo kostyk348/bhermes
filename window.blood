@@ -74,11 +74,15 @@ pub struct Chat {
     jobs: Vec<str>
     show_jobs: bool
     jobs_sel: u64
+    prompt: bool
+    prompt_mode: str
+    prompt_title: str
+    prompt_text: str
 }
 
 fn chat_new(store_path: str) -> Chat needs { std.sys.Fs } {
     let st0: Store = store_load(store_path)
-    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64, store: st0, live: "".clone(), models: [], cur_model: "".clone(), show_models: false, model_sel: 0u64, palette: false, pal_query: "".clone(), pal_sel: 0u64, settings: false, api_base: "".clone(), run_mode: false, blocks: [], approval: false, appr_cmd: "".clone(), jobs: [], show_jobs: false, jobs_sel: 0u64 }
+    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64, store: st0, live: "".clone(), models: [], cur_model: "".clone(), show_models: false, model_sel: 0u64, palette: false, pal_query: "".clone(), pal_sel: 0u64, settings: false, api_base: "".clone(), run_mode: false, blocks: [], approval: false, appr_cmd: "".clone(), jobs: [], show_jobs: false, jobs_sel: 0u64, prompt: false, prompt_mode: "".clone(), prompt_title: "".clone(), prompt_text: "".clone() }
 }
 
 
@@ -286,6 +290,9 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
     bloom.rect(mut s, bx + 10.0f32 - shift + tw + 1.0f32, by + 10.0f32, 1.5f32, 20.0f32, bloom.col(255u8, 138u8, 31u8))
     bloom.pop_clip(mut s)
     let _ = bloom.draw_text_top(mut s, fb.clone(), bx, 508.0f32, 11.0f32, st.status.clone(), dim.clone())
+    if st.prompt {
+        draw_overlay(mut s, fb.clone(), st.prompt_title.clone(), ["${st.prompt_text}_".clone()], 0u64, "".clone(), bone.clone(), dim.clone())
+    }
     if st.show_models {
         draw_overlay(mut s, fb.clone(), "MODELS  ↑↓ · Enter · Esc".clone(), st.models.clone(), st.model_sel, st.cur_model.clone(), bone.clone(), dim.clone())
     }
@@ -365,7 +372,7 @@ fn draw_settings(mut s: bloom.Scene, fb: [u8], st: Chat, bone: bloom.Color, dim:
 
 /// Commands shown in the Ctrl+K palette, filtered by substring `q`.
 fn palette_cmds(q: str) -> Vec<str> {
-    let all: Vec<str> = ["new chat".clone(), "models".clone(), "jobs".clone(), "agent run".clone(), "reload sessions".clone(), "settings".clone(), "quit".clone()]
+    let all: Vec<str> = ["new chat".clone(), "new session".clone(), "rename session".clone(), "delete session".clone(), "models".clone(), "jobs".clone(), "agent run".clone(), "reload sessions".clone(), "settings".clone(), "quit".clone()]
     if q.len() == 0u64 { return all }
     let out: Vec<str> = []
     let i: u64 = 0u64
@@ -553,9 +560,52 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>, start_jobs: 
             let _ = X11.XNextEvent(d, mut ev)
             let ty: u8 = ev[0]
             if ty == 2u8 {
-                let ks: u64 = X11.XLookupKeysym(ev, 0i32)
-                let ctrl: bool = (rd_i32(ev, 72u64) & 4i32) != 0i32
-                if st.show_jobs {
+                let shift: bool = (rd_i32(ev, 80u64) & 1i32) != 0i32
+                let ks: u64 = X11.XLookupKeysym(ev, if shift { 1i32 } else { 0i32 })
+                let ctrl: bool = (rd_i32(ev, 80u64) & 4i32) != 0i32
+                if st.prompt {
+                    if ks == 65307u64 { st.prompt = false }
+                    else if ks == 65288u64 { if st.prompt_text.len() > 0u64 { st.prompt_text = drop_last(st.prompt_text.clone()) } }
+                    else if ks == 65293u64 {
+                        let ttl: str = trim_ws(st.prompt_text.clone())
+                        let mode: str = st.prompt_mode.clone()
+                        st.prompt = false
+                        if ttl.len() > 0u64 {
+                            if mode == "new".clone() {
+                                let res: (bool, str) = api_create_session(base.clone(), key.clone(), ttl.clone())
+                                if res.0 {
+                                    let new_id: str = res.1.clone()
+                                    reload_sessions(mut st, base.clone(), key.clone())
+                                    let idx: i64 = session_index(st.clone(), new_id.clone())
+                                    st.session_id = new_id.clone()
+                                    if idx >= 0i64 { st.sel_sess = idx.to_u64() }
+                                    st.roles = []
+                                    st.texts = []
+                                    st.blocks = []
+                                    st.live = "".clone()
+                                    st.scroll = 0u64
+                                    store_set_last(mut st.store, new_id.clone())
+                                    let _ = store_save(st.store.clone())
+                                    st.status = "created · ${ttl}".clone()
+                                } else {
+                                    st.status = "create failed: ${res.1}".clone()
+                                }
+                            } else if mode == "rename".clone() {
+                                if st.session_id.len() > 0u64 {
+                                    let ok: bool = api_rename_session(base.clone(), key.clone(), st.session_id.clone(), ttl.clone())
+                                    reload_sessions(mut st, base.clone(), key.clone())
+                                    st.status = if ok { "renamed · ${ttl}".clone() } else { "rename failed".clone() }
+                                } else {
+                                    st.status = "no session selected".clone()
+                                }
+                            }
+                        }
+                    } else if ks >= 32u64 && ks <= 126u64 {
+                        let ch: Vec<u8> = [(ks).to_u8()]
+                        st.prompt_text = "${st.prompt_text}${ch.to_str() ?? ""}"
+                    }
+                    dirty = true
+                } else if st.show_jobs {
                     if ks == 65307u64 || ks == 65293u64 { st.show_jobs = false }
                     else if ks == 65362u64 && st.jobs_sel > 0u64 { st.jobs_sel -= 1u64 }
                     else if ks == 65364u64 && st.jobs_sel + 1u64 < st.jobs.len() { st.jobs_sel += 1u64 }
@@ -604,6 +654,33 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>, start_jobs: 
                                     st.status = "sessions: ${st.sessions.len()}".clone()
                                 }
                                 .Err(e) => { st.status = "sessions unavailable: ${e}".clone() }
+                            }
+                        } else if cmd == "new session".clone() {
+                            st.prompt = true
+                            st.prompt_mode = "new".clone()
+                            st.prompt_title = "NEW SESSION  Enter · Esc".clone()
+                            st.prompt_text = "".clone()
+                        } else if cmd == "rename session".clone() {
+                            st.prompt = true
+                            st.prompt_mode = "rename".clone()
+                            st.prompt_title = "RENAME SESSION  Enter · Esc".clone()
+                            st.prompt_text = "".clone()
+                        } else if cmd == "delete session".clone() {
+                            if st.session_id.len() > 0u64 {
+                                let ok: bool = api_delete_session(base.clone(), key.clone(), st.session_id.clone())
+                                reload_sessions(mut st, base.clone(), key.clone())
+                                if ok {
+                                    st.session_id = "".clone()
+                                    st.roles = []
+                                    st.texts = []
+                                    st.blocks = []
+                                    st.live = "".clone()
+                                    st.status = "session deleted".clone()
+                                } else {
+                                    st.status = "delete failed".clone()
+                                }
+                            } else {
+                                st.status = "no session selected".clone()
                             }
                         } else if cmd == "jobs".clone() {
                             match do_get("${base}/api/jobs", key.clone()) {
@@ -709,7 +786,7 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>, start_jobs: 
             if ty == 4u8 {
                 let mx: i32 = rd_i32(ev, 64u64)
                 let my: i32 = rd_i32(ev, 68u64)
-                let btn: i32 = rd_i32(ev, 80u64)
+                let btn: i32 = rd_i32(ev, 84u64)
                 if btn == 4i32 { st.scroll += 3u64; dirty = true }
                 if btn == 5i32 {
                     if st.scroll >= 3u64 { st.scroll -= 3u64 } else { st.scroll = 0u64 }
@@ -805,7 +882,8 @@ fn approval_wait(mut st: Chat, dp: u64, w: u64, gc: u64, vis: u64, depth: u64, f
         while pending > 0i32 {
             let _ = X11.XNextEvent(dp, mut ev)
             if ev[0] == 2u8 {
-                let ks: u64 = X11.XLookupKeysym(ev, 0i32)
+                let shift: bool = (rd_i32(ev, 80u64) & 1i32) != 0i32
+                let ks: u64 = X11.XLookupKeysym(ev, if shift { 1i32 } else { 0i32 })
                 if ks == 111u64 || ks == 79u64 { choice = "once".clone(); wait = false }
                 else if ks == 115u64 || ks == 83u64 { choice = "session".clone(); wait = false }
                 else if ks == 97u64 || ks == 65u64 { choice = "always".clone(); wait = false }
@@ -893,4 +971,23 @@ fn win_log(spath: str, msg: str) needs { std.sys.Fs, std.sys.Clock } {
     let t: i64 = std.time.wall_ns() / 1000000000i64
     let line: str = "${old}t=${t} ${msg}\n"
     try { std.sys.Fs.write(lp.clone(), std.bytes.of_str(line.clone()))? } catch { _ => () }
+}
+
+/// Reloads the session list from the server into the state.
+fn reload_sessions(mut st: Chat, base: str, key: str) needs { http.Client, std.sys.Clock } {
+    match do_get("${base}/api/sessions?limit=30", key.clone()) {
+        .Ok(body) => { st.sessions = parse_sessions(body.clone()) }
+        .Err(e) => { st.status = "sessions unavailable: ${e}".clone() }
+    }
+}
+
+/// Index of session `id` in st.sessions, or -1.
+fn session_index(st: Chat, id: str) -> i64 {
+    let i: u64 = 0u64
+    while i < st.sessions.len() {
+        let r: SessionRow = st.sessions.get(i) ?? SessionRow { id: "".clone(), title: "".clone() }
+        if r.id == id.clone() { return i.to_i64() }
+        i += 1u64
+    }
+    -1i64
 }

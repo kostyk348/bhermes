@@ -160,6 +160,14 @@ orange input box with caret).
 - the window appends `start api=… model=…` / `quit` lines to `~/.local/share/bhermes/window.log`;
 - `bhermes --version` -> `bhermes 0.5.0`; smoke: `scripts/smoke_install.sh` -> `SMOKE_INSTALL OK`.
 
+## Desktop shell v0.5.1 — session management UI + input fixes
+
+- palette: **new session** (prompt → POST `/api/sessions`), **rename session** (prompt → PATCH), **delete session** (DELETE), list reloads after each; prompt overlay (Enter submit, Esc cancel, Backspace);
+- fixed X11 event layout: `state` is at offset 80 (was reading offset 72 = x_root, so Ctrl shortcuts opened randomly) and mouse `button` at 84;
+- Shift is honoured: `XLookupKeysym(ev, 1)` when ShiftMask is set, so uppercase letters can be typed in the input and prompts;
+- smoke `scripts/smoke_sessions_ui.sh` → `SMOKE_SESSIONS_UI OK` (POST `/api/sessions` with `"title":"My new"`, PATCH `s1` with `"title":"Renamed"`, DELETE `s1`), screenshots `docs/session_prompt.png`, `docs/session_mgmt.png`;
+- regression: 62/62 tests + smoke_window, smoke_sessions, smoke_stream, smoke_palette, smoke_run, smoke_run_window all OK.
+
 **Boundaries (v0.3.0):** single blocking request (the window freezes while the API answers — no worker
 thread yet), no scroll wheel, no text selection/clipboard, no IME, no resize handling, fixed 900×560,
 one font (DejaVuSans), no tool-approval UI (`/v1/runs` not used yet).
