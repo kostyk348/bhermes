@@ -69,10 +69,10 @@ Electron → Blood mapping:
 | id | scope | status |
 |---|---|---|
 | **M0** | X11 window + blit + keys, bloom frames | ✅ `bx11` v0.1.0, `bloom` v0.11.0, `bhermes` window v0.3.0 |
-| **M1** | sessions sidebar (GET /api/sessions), open session (GET …/messages), scroll, input history, Ctrl+N, clicks | 🚧 `bhermes` v0.4.0 (window.blood), parser tests in progress |
-| **M2** | SSE streaming (`/api/sessions/{id}/chat/stream` or `/v1/chat/completions` stream:true) with live token updates while the loop keeps running | plan: `plans/m02-sse.md` |
-| **M3** | markdown-lite rendering for assistant messages (headings, bullets, fenced code, inline `code`, bold) | plan: `plans/m03-markdown.md` |
-| **M4** | session store & management: create/rename/delete/pin, local JSON cache, restore last session | plan: `plans/m04-sessions.md` |
+| **M1** | sessions sidebar (GET /api/sessions), open session (GET …/messages), scroll, input history, Ctrl+N, clicks, pinned ★, restore last session | ✅ `bhermes` v0.4.0, `scripts/smoke_sessions.sh` + `docs/sessions.png` |
+| **M2** | SSE streaming parser (`sse.blood`: `sse_parse_chunk`, `sse_delta_text`, `sse_full_text`, 11 tests) — transport wiring still todo | ⚙ parser ✅, stream transport ⏳ |
+| **M3** | markdown-lite (`md.blood`: `md_lines`, `md_wrap`, 9 tests) — wired into `chat_frame` (headings amber, bullets, quote, code green) | ✅ |
+| **M4** | session store (`sessions.blood`: load/save, last session, pin toggle, api create/delete/rename, 8 tests) — wired: last session restored on start, ★ pinned | ✅ |
 | **M5** | models picker (`/v1/models`), settings view (profile, API url/key, theme), command palette (Ctrl+K) | todo |
 | **M6** | tool-call blocks + approvals (`/v1/runs` family), artifacts panel | todo |
 | **M7** | bgrammar: cron/kanban/gateway views, plugin host, i18n | todo |

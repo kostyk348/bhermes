@@ -1,0 +1,123 @@
+// sse.blood — Server-Sent Events parsing for streaming chat completions.
+// Feeds a growing buffer + offset: complete events are returned, the trailing
+// partial event stays in the buffer for the next call.
+namespace bhermes
+
+/// One dispatched SSE event: `event:` field (default "message") and joined `data:` lines.
+pub struct SseEvent {
+    event: str
+    data: str
+}
+
+fn sse_substr(s: str, a: u64, e: u64) -> str {
+    let b: [u8] = s.clone()
+    let out: Vec<u8> = []
+    let i: u64 = a
+    while i < e && i < b.len() {
+        out.push(b[i])
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+fn sse_drop_cr(s: str) -> str {
+    let n: u64 = s.len()
+    if n > 0u64 {
+        let b: [u8] = s.clone()
+        if b[n - 1u64] == 13u8 { return sse_substr(s.clone(), 0u64, n - 1u64) }
+    }
+    s.clone()
+}
+
+fn sse_after_space(s: str) -> str {
+    let b: [u8] = s.clone()
+    if b.len() > 0u64 && b[0] == 32u8 { return sse_substr(s.clone(), 1u64, s.len()) }
+    s.clone()
+}
+
+/// Parses complete SSE events out of `buf` starting at `from`.
+/// Returns (events, offset after the last complete event) so a partial trailing
+/// event can be re-fed on the next call.
+pub fn sse_parse_chunk(buf: str, from: u64) -> (Vec<SseEvent>, u64) {
+    let out: Vec<SseEvent> = []
+    let b: [u8] = buf.clone()
+    let pos: u64 = from
+    let emit_at: u64 = from
+    let ev_name: str = ""
+    let data: Vec<str> = []
+    let has_data: bool = false
+    let scanning: bool = true
+    while scanning && pos < b.len() {
+        // locate the end of the current line
+        let nl: u64 = pos
+        let found: bool = false
+        while nl < b.len() && !found {
+            if b[nl] == 10u8 { found = true } else { nl += 1u64 }
+        }
+        if !found { scanning = false; continue }
+        let raw: str = sse_substr(buf.clone(), pos, nl)
+        let line: str = sse_drop_cr(raw.clone())
+        pos = nl + 1u64
+        if line.len() == 0u64 {
+            // blank line: event separator
+            if has_data {
+                let jbuf: Vec<u8> = []
+                let k: u64 = 0u64
+                while k < data.len() {
+                    if k > 0u64 { jbuf.push(10u8) }
+                    let piece: str = data.get(k) ?? "".clone()
+                    let pb: [u8] = piece.clone()
+                    let q: u64 = 0u64
+                    while q < pb.len() { jbuf.push(pb[q]); q += 1u64 }
+                    k += 1u64
+                }
+                let joined: str = jbuf.to_str() ?? ""
+                out.push(SseEvent {
+                    event: if ev_name.len() > 0u64 { ev_name.clone() } else { "message".clone() },
+                    data: joined.clone(),
+                })
+            }
+            ev_name = "".clone()
+            data = []
+            has_data = false
+            emit_at = pos
+            continue
+        }
+        if std.text.starts_with(line.clone(), ":".clone()) { continue }
+        let colon: i64 = find_sub(line.clone(), ":".clone(), 0u64)
+        let field: str = if colon >= 0i64 { sse_substr(line.clone(), 0u64, colon.to_u64()) } else { line.clone() }
+        let value: str = if colon >= 0i64 {
+            let c: u64 = colon.to_u64()
+            if c + 1u64 < line.len() { sse_after_space(sse_substr(line.clone(), c + 1u64, line.len())) } else { "".clone() }
+        } else { "".clone() }
+        if field == "data".clone() {
+            data.push(value.clone())
+            has_data = true
+        } else if field == "event".clone() {
+            ev_name = value.clone()
+        }
+    }
+    (out, emit_at)
+}
+
+/// Extracts the OpenAI streaming delta `content` from one event's data payload;
+/// "" when absent or for the terminal `[DONE]` sentinel.
+pub fn sse_delta_text(data: str) -> str {
+    let t: str = trim_ws(data.clone())
+    if t == "[DONE]".clone() { return "".clone() }
+    if t.len() == 0u64 { return "".clone() }
+    extract_str(data.clone(), "content".clone())
+}
+
+/// Concatenates the delta text of every event in order.
+pub fn sse_full_text(events: Vec<SseEvent>) -> str {
+    let acc: str = "".clone()
+    let i: u64 = 0u64
+    while i < events.len() {
+        let ev: SseEvent = events.get(i) ?? SseEvent { event: "".clone(), data: "".clone() }
+        let piece: str = sse_delta_text(ev.data.clone())
+        if piece.len() > 0u64 { acc = "${acc}${piece}" }
+        i += 1u64
+    }
+    acc
+}

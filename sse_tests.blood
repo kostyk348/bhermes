@@ -1,0 +1,126 @@
+// sse_tests.blood — unit tests for the SSE streaming parser.
+namespace bhermes
+
+test "sse joins multi-line data fields with a newline" {
+    let buf: str = "data: line1\ndata: line2\n\n"
+    let r: (Vec<SseEvent>, u64) = sse_parse_chunk(buf.clone(), 0u64)
+    let evs: Vec<SseEvent> = r.0
+    assert evs.len() == 1u64
+    let ev: SseEvent = evs.get(0u64) ?? SseEvent { event: "".clone(), data: "".clone() }
+    assert ev.data == "line1\nline2"
+    assert ev.event == "message"
+    assert r.1 == buf.len()
+}
+
+test "sse ignores comments and keepalives" {
+    let buf: str = ": keepalive\n: another\ndata: hi\n\n"
+    let r: (Vec<SseEvent>, u64) = sse_parse_chunk(buf.clone(), 0u64)
+    let evs: Vec<SseEvent> = r.0
+    assert evs.len() == 1u64
+    let ev: SseEvent = evs.get(0u64) ?? SseEvent { event: "".clone(), data: "".clone() }
+    assert ev.data == "hi"
+    let only: (Vec<SseEvent>, u64) = sse_parse_chunk(": ping\n\n".clone(), 0u64)
+    assert only.0.len() == 0u64
+}
+
+test "sse [DONE] yields an empty delta" {
+    assert sse_delta_text("[DONE]".clone()) == ""
+    assert sse_delta_text(" [DONE] ".clone()) == ""
+    let buf: str = "data: [DONE]\n\n"
+    let r: (Vec<SseEvent>, u64) = sse_parse_chunk(buf.clone(), 0u64)
+    assert r.0.len() == 1u64
+    let ev: SseEvent = r.0.get(0u64) ?? SseEvent { event: "".clone(), data: "".clone() }
+    assert sse_delta_text(ev.data.clone()) == ""
+}
+
+test "sse partial chunk is held back and resumes on the next call" {
+    let part: str = "data: par"
+    let r1: (Vec<SseEvent>, u64) = sse_parse_chunk(part.clone(), 0u64)
+    assert r1.0.len() == 0u64
+    assert r1.1 == 0u64
+    let full: str = "data: partial\n\n"
+    let r2: (Vec<SseEvent>, u64) = sse_parse_chunk(full.clone(), r1.1)
+    assert r2.0.len() == 1u64
+    let ev: SseEvent = r2.0.get(0u64) ?? SseEvent { event: "".clone(), data: "".clone() }
+    assert ev.data == "partial"
+    assert r2.1 == full.len()
+}
+
+test "sse emits complete events and leaves a trailing partial event unconsumed" {
+    let buf: str = "data: a\n\ndata: b"
+    let r: (Vec<SseEvent>, u64) = sse_parse_chunk(buf.clone(), 0u64)
+    assert r.0.len() == 1u64
+    let ev: SseEvent = r.0.get(0u64) ?? SseEvent { event: "".clone(), data: "".clone() }
+    assert ev.data == "a"
+    assert r.1 == "data: a\n\n".len()
+    assert r.1 == 9u64
+    let grown: str = "data: a\n\ndata: b\n\n"
+    let r2: (Vec<SseEvent>, u64) = sse_parse_chunk(grown.clone(), r.1)
+    assert r2.0.len() == 1u64
+    let ev2: SseEvent = r2.0.get(0u64) ?? SseEvent { event: "".clone(), data: "".clone() }
+    assert ev2.data == "b"
+    assert r2.1 == grown.len()
+}
+
+test "sse captures the event field" {
+    let buf: str = "event: message\ndata: hey\n\n"
+    let r: (Vec<SseEvent>, u64) = sse_parse_chunk(buf.clone(), 0u64)
+    assert r.0.len() == 1u64
+    let ev: SseEvent = r.0.get(0u64) ?? SseEvent { event: "".clone(), data: "".clone() }
+    assert ev.event == "message"
+    assert ev.data == "hey"
+}
+
+test "sse_delta_text extracts content from an OpenAI delta chunk" {
+    let chunk: str = "{\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}"
+    assert sse_delta_text(chunk.clone()) == "Hel"
+    let role_only: str = "{\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}"
+    assert sse_delta_text(role_only.clone()) == ""
+    assert sse_delta_text("not json".clone()) == ""
+    assert sse_delta_text("".clone()) == ""
+}
+
+test "sse_delta_text decodes an escaped quote inside delta content" {
+    let chunk: str = "{\"choices\":[{\"delta\":{\"content\":\"say \\\"hi\\\"\"}}]}"
+    assert sse_delta_text(chunk.clone()) == "say \"hi\""
+}
+
+test "sse_full_text concatenates deltas across events" {
+    let buf: str = "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\ndata: [DONE]\n\n"
+    let r: (Vec<SseEvent>, u64) = sse_parse_chunk(buf.clone(), 0u64)
+    let evs: Vec<SseEvent> = r.0
+    assert evs.len() == 3u64
+    assert sse_full_text(evs.clone()) == "Hello"
+    let empty: Vec<SseEvent> = []
+    assert sse_full_text(empty.clone()) == ""
+}
+
+test "sse resumes after a split inside the first line of an event" {
+    let prefix: str = "event"
+    let r1: (Vec<SseEvent>, u64) = sse_parse_chunk(prefix.clone(), 0u64)
+    assert r1.0.len() == 0u64
+    assert r1.1 == 0u64
+    let full: str = "event: message\ndata: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\ndata: [DONE]\n\n"
+    let r2: (Vec<SseEvent>, u64) = sse_parse_chunk(full.clone(), r1.1)
+    let evs: Vec<SseEvent> = r2.0
+    assert evs.len() == 2u64
+    let e0: SseEvent = evs.get(0u64) ?? SseEvent { event: "".clone(), data: "".clone() }
+    assert e0.event == "message"
+    assert r2.1 == full.len()
+    assert sse_full_text(evs.clone()) == "Hi"
+}
+
+test "sse handles CRLF line endings and multiple events in one chunk" {
+    let buf: str = "event: message\r\ndata: one\r\n\r\ndata: two\r\n\r\n"
+    let r: (Vec<SseEvent>, u64) = sse_parse_chunk(buf.clone(), 0u64)
+    assert r.0.len() == 2u64
+    let e0: SseEvent = r.0.get(0u64) ?? SseEvent { event: "".clone(), data: "".clone() }
+    let e1: SseEvent = r.0.get(1u64) ?? SseEvent { event: "".clone(), data: "".clone() }
+    assert e0.data == "one"
+    assert e0.event == "message"
+    assert e1.data == "two"
+    assert r.1 == buf.len()
+    let again: (Vec<SseEvent>, u64) = sse_parse_chunk(buf.clone(), r.1)
+    assert again.0.len() == 0u64
+    assert again.1 == r.1
+}

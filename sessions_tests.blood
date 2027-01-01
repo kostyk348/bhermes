@@ -1,0 +1,100 @@
+// sessions_tests.blood — unit tests for the session store and session API helpers (no network).
+namespace bhermes
+
+test "store_load returns defaults when the file is missing" {
+    provide { std.sys.Host } {
+        let p: str = "/tmp/bhermes-m4-missing-a91c/store.json".clone()
+        let st: Store = store_load(p.clone())
+        assert st.path == p
+        assert store_last(st) == ""
+        assert st.pinned.len() == 0u64
+        assert !store_is_pinned(st, "s-1".clone())
+    }
+}
+
+test "store_save and store_load round-trip last_session and pinned" {
+    provide { std.sys.Host } {
+        let p: str = "/tmp/bhermes-m4-rt-a91c/nested/prefs.json".clone()
+        let st0: Store = Store { path: p.clone(), last_session: "s-1".clone(), pinned: [] }
+        assert store_toggle_pin(mut st0, "s-2".clone())
+        assert store_toggle_pin(mut st0, "s-3".clone())
+        assert store_save(st0)
+        let st1: Store = store_load(p.clone())
+        assert st1.path == p
+        assert store_last(st1) == "s-1"
+        assert st1.pinned.len() == 2u64
+        assert (st1.pinned.get(0u64) ?? "") == "s-2"
+        assert (st1.pinned.get(1u64) ?? "") == "s-3"
+        assert store_is_pinned(st1, "s-2".clone())
+        assert !store_is_pinned(st1, "s-9".clone())
+        let raw: str = try { std.sys.Fs.read_text(p.clone())? } catch { _ => "" }
+        assert std.text.contains(raw.clone(), "\"last_session\":\"s-1\"")
+        assert std.text.contains(raw.clone(), "\"pinned\":[\"s-2\",\"s-3\"]")
+    }
+}
+
+test "store_load tolerates garbage and wrong-typed fields" {
+    provide { std.sys.Host } {
+        let p: str = "/tmp/bhermes-m4-garbage-a91c.json".clone()
+        try { std.sys.write_text(p.clone(), "not json at all {{{".clone())? } catch { _ => () }
+        let st: Store = store_load(p.clone())
+        assert store_last(st) == ""
+        assert st.pinned.len() == 0u64
+        try { std.sys.write_text(p.clone(), "{\"last_session\":42,\"pinned\":\"oops\"}".clone())? } catch { _ => () }
+        let st2: Store = store_load(p.clone())
+        assert store_last(st2) == ""
+        assert st2.pinned.len() == 0u64
+        try { std.sys.write_text(p.clone(), "{\"last_session\":\"ok\",\"pinned\":[1,2]}".clone())? } catch { _ => () }
+        let st3: Store = store_load(p.clone())
+        assert store_last(st3) == "ok"
+        assert st3.pinned.len() == 0u64
+    }
+}
+
+test "store round-trips ids with quotes and backslashes" {
+    provide { std.sys.Host } {
+        let p: str = "/tmp/bhermes-m4-esc-a91c/store.json".clone()
+        let id: str = "a\"b\\c".clone()
+        let st0: Store = Store { path: p.clone(), last_session: id.clone(), pinned: [] }
+        assert store_toggle_pin(mut st0, id.clone())
+        assert store_save(st0)
+        let st1: Store = store_load(p.clone())
+        assert store_last(st1) == id
+        assert st1.pinned.len() == 1u64
+        assert (st1.pinned.get(0u64) ?? "") == id
+    }
+}
+
+test "store_set_last overwrites the last session" {
+    let st: Store = Store { path: "/tmp/x.json".clone(), last_session: "".clone(), pinned: [] }
+    assert store_last(st) == ""
+    store_set_last(mut st, "s-1".clone())
+    assert store_last(st) == "s-1"
+    store_set_last(mut st, "s-2".clone())
+    assert store_last(st) == "s-2"
+}
+
+test "store_toggle_pin flips membership without duplicates" {
+    let st: Store = Store { path: "".clone(), last_session: "".clone(), pinned: [] }
+    assert store_toggle_pin(mut st, "a".clone())
+    assert store_is_pinned(st, "a".clone())
+    assert !store_is_pinned(st, "b".clone())
+    assert store_toggle_pin(mut st, "b".clone())
+    assert store_toggle_pin(mut st, "b".clone()) == false
+    assert st.pinned.len() == 1u64
+    assert (st.pinned.get(0u64) ?? "") == "a"
+    assert store_toggle_pin(mut st, "a".clone()) == false
+    assert st.pinned.len() == 0u64
+}
+
+test "store_json emits last_session and pinned array" {
+    let empty: Store = Store { path: "".clone(), last_session: "".clone(), pinned: [] }
+    assert store_json(empty) == "{\"last_session\":\"\",\"pinned\":[]}"
+    let st: Store = Store { path: "".clone(), last_session: "s-1".clone(), pinned: ["a".clone(), "b\"q".clone()] }
+    assert store_json(st) == "{\"last_session\":\"s-1\",\"pinned\":[\"a\",\"b\\\"q\"]}"
+}
+
+test "session_title_body escapes quotes" {
+    assert session_title_body("hello".clone()) == "{\"title\":\"hello\"}"
+    assert session_title_body("a \"b\"".clone()) == "{\"title\":\"a \\\"b\\\"\"}"
+}

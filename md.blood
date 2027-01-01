@@ -1,0 +1,200 @@
+// md.blood — markdown-lite for assistant messages: turns markdown into flat styled lines
+// the desktop window can draw, and wraps a styled line into visual rows by pixel width.
+namespace bhermes
+
+/// One rendered markdown line: `style` is "h1" | "h2" | "h3" | "bullet" | "code" | "quote" | "text".
+pub struct MdLine {
+    text: str
+    style: str
+}
+
+/// Copies bytes `[a, e)` of `s` (UTF-8 safe when `a`/`e` are char boundaries).
+fn md_substr(s: str, a: u64, e: u64) -> str {
+    let b: [u8] = s.clone()
+    let out: Vec<u8> = []
+    let i: u64 = a
+    while i < e && i < b.len() {
+        out.push(b[i])
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+/// Drops a trailing CR so CRLF sources behave like LF ones.
+fn md_drop_cr(s: str) -> str {
+    let n: u64 = s.len()
+    if n > 0u64 {
+        let b: [u8] = s.clone()
+        if b[n - 1u64] == 13u8 { return md_substr(s.clone(), 0u64, n - 1u64) }
+    }
+    s.clone()
+}
+
+/// Text after the first `n` ASCII marker bytes.
+fn md_after(s: str, n: u64) -> str {
+    md_substr(s.clone(), n, s.len())
+}
+
+/// Inline cleanup: strip `**` bold markers and backticks (keep the inner words).
+fn md_inline(s: str) -> str {
+    let b: [u8] = s.clone()
+    let out: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < b.len() {
+        let c: u8 = b[i]
+        if c == 96u8 {
+            i += 1u64
+            continue
+        }
+        if c == 42u8 && i + 1u64 < b.len() && b[i + 1u64] == 42u8 {
+            i += 2u64
+            continue
+        }
+        out.push(c)
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+fn md_starts(s: str, prefix: str) -> bool {
+    std.text.starts_with(s.clone(), prefix.clone())
+}
+
+/// Classifies one non-code line (heading / bullet / quote / plain) and cleans its inline marks.
+fn md_one_line(raw: str) -> MdLine {
+    if md_starts(raw.clone(), "### ".clone()) {
+        return MdLine { text: md_inline(md_after(raw.clone(), 4u64)), style: "h3".clone() }
+    }
+    if md_starts(raw.clone(), "## ".clone()) {
+        return MdLine { text: md_inline(md_after(raw.clone(), 3u64)), style: "h2".clone() }
+    }
+    if md_starts(raw.clone(), "# ".clone()) {
+        return MdLine { text: md_inline(md_after(raw.clone(), 2u64)), style: "h1".clone() }
+    }
+    if md_starts(raw.clone(), "- ".clone()) || md_starts(raw.clone(), "* ".clone()) {
+        let body: str = md_inline(md_after(raw.clone(), 2u64))
+        return MdLine { text: "• ${body}", style: "bullet".clone() }
+    }
+    if md_starts(raw.clone(), "> ".clone()) {
+        let body: str = md_inline(md_after(raw.clone(), 2u64))
+        return MdLine { text: "▏${body}", style: "quote".clone() }
+    }
+    MdLine { text: md_inline(raw.clone()), style: "text".clone() }
+}
+
+/// Splits markdown source into styled lines. Fence lines (```...) toggle code mode and are dropped;
+/// lines inside a fence keep their text verbatim. Empty source yields no lines.
+pub fn md_lines(src: str) -> Vec<MdLine> {
+    let out: Vec<MdLine> = []
+    if src.len() == 0u64 { return out }
+    let rows: Vec<str> = std.text.split(src.clone(), "\n".clone())
+    let in_code: bool = false
+    let i: u64 = 0u64
+    while i < rows.len() {
+        let raw: str = md_drop_cr(rows.get(i) ?? "")
+        if md_starts(raw.clone(), "```".clone()) {
+            in_code = !in_code
+            i += 1u64
+            continue
+        }
+        if in_code {
+            out.push(MdLine { text: raw.clone(), style: "code".clone() })
+        } else {
+            out.push(md_one_line(raw.clone()))
+        }
+        i += 1u64
+    }
+    out
+}
+
+fn md_push_str(mut dst: Vec<u8>, s: str) {
+    let b: [u8] = s.clone()
+    let i: u64 = 0u64
+    while i < b.len() {
+        dst.push(b[i])
+        i += 1u64
+    }
+}
+
+/// Breaks a single word wider than `max_w` into character chunks: complete chunks go to `out`,
+/// the last chunk stays in `cur`.
+fn md_break_word(mut out: Vec<str>, mut cur: Vec<u8>, fbytes: [u8], size: f32, max_w: f32, w: str) {
+    let b: [u8] = w.clone()
+    let cs: u64 = 0u64
+    let prev: u64 = 0u64
+    let k: u64 = 0u64
+    while k < b.len() {
+        prev = k
+        k += 1u64
+        while k < b.len() && !std.text.is_char_boundary(w.clone(), k) {
+            k += 1u64
+        }
+        cur.clear()
+        let p: u64 = cs
+        while p < k {
+            cur.push(b[p])
+            p += 1u64
+        }
+        if prev > cs {
+            let cand: str = cur.to_str() ?? ""
+            if bloom.text_width(fbytes.clone(), size, cand.clone()) > max_w {
+                cur.clear()
+                let q: u64 = cs
+                while q < prev {
+                    cur.push(b[q])
+                    q += 1u64
+                }
+                out.push(cur.to_str() ?? "")
+                cur.clear()
+                let r: u64 = prev
+                while r < k {
+                    cur.push(b[r])
+                    r += 1u64
+                }
+                cs = prev
+            }
+        }
+    }
+}
+
+/// Wraps one styled line into visual lines no wider than `max_w` pixels, measuring with
+/// `bloom.text_width` against `fbytes`. Words are kept whole unless a single word is too wide,
+/// in which case it is broken on character boundaries.
+pub fn md_wrap(line: MdLine, fbytes: [u8], size: f32, max_w: f32) -> Vec<str> {
+    let out: Vec<str> = []
+    let text: str = line.text.clone()
+    let words: Vec<str> = std.text.split(text.clone(), " ".clone())
+    let cur: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < words.len() {
+        let w: str = words.get(i) ?? ""
+        if w.len() == 0u64 {
+            i += 1u64
+            continue
+        }
+        if cur.len() == 0u64 {
+            let ww: f32 = bloom.text_width(fbytes.clone(), size, w.clone())
+            if ww <= max_w {
+                md_push_str(mut cur, w.clone())
+            } else {
+                md_break_word(mut out, mut cur, fbytes.clone(), size, max_w, w.clone())
+            }
+            i += 1u64
+            continue
+        }
+        let cur_s: str = cur.to_str() ?? ""
+        let cand: str = "${cur_s} ${w}"
+        if bloom.text_width(fbytes.clone(), size, cand.clone()) <= max_w {
+            cur.push(32u8)
+            md_push_str(mut cur, w.clone())
+            i += 1u64
+        } else {
+            out.push(cur.to_str() ?? "")
+            cur.clear()
+        }
+    }
+    if cur.len() > 0u64 || out.len() == 0u64 {
+        out.push(cur.to_str() ?? "")
+    }
+    out
+}

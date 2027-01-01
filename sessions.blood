@@ -1,0 +1,211 @@
+// sessions.blood — local session store (last session + pinned ids) and session management API.
+// Store file shape: {"last_session":"…","pinned":["…"]}
+namespace bhermes
+
+/// Local session preferences: where the store lives, the last opened session id, pinned ids.
+pub struct Store {
+    path: str
+    last_session: str
+    pinned: Vec<str>
+}
+
+/// Defaults for `path`: no last session, nothing pinned.
+fn store_defaults(path: str) -> Store {
+    Store { path: path.clone(), last_session: "".clone(), pinned: [] }
+}
+
+/// Reads `from` (index of an opening `"`) as a JSON string literal; returns the decoded text
+/// and the index just past the closing quote.
+fn json_string_at(json: str, from: u64) -> (str, u64) {
+    let b: [u8] = json.clone()
+    let out: Vec<u8> = []
+    let i: u64 = from + 1u64
+    let closed: bool = false
+    while i < b.len() && !closed {
+        let c: u8 = b[i]
+        if c == 92u8 && i + 1u64 < b.len() {
+            let n: u8 = b[i + 1u64]
+            if n == 110u8 { out.push(10u8) }
+            else if n == 116u8 { out.push(9u8) }
+            else if n == 114u8 { out.push(13u8) }
+            else if n == 34u8 { out.push(34u8) }
+            else if n == 92u8 { out.push(92u8) }
+            else if n == 47u8 { out.push(47u8) }
+            else { out.push(n) }
+            i += 2u64
+            continue
+        }
+        if c == 34u8 { closed = true; i += 1u64; continue }
+        out.push(c)
+        i += 1u64
+    }
+    (out.to_str() ?? "", i)
+}
+
+/// Reads a JSON array of strings stored under `key` ([] when absent, non-array or malformed).
+fn json_str_array(json: str, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let b: [u8] = json.clone()
+    let needle: str = "\"${key}\":"
+    let at: i64 = find_sub(json.clone(), needle.clone(), 0u64)
+    if at < 0i64 { return out }
+    let j0: u64 = (at.to_u64()) + needle.len()
+    let j: u64 = j0
+    while j < b.len() && (b[j] == 32u8 || b[j] == 9u8 || b[j] == 10u8 || b[j] == 13u8) { j += 1u64 }
+    if j >= b.len() || b[j] != 91u8 { return out }
+    let i: u64 = j + 1u64
+    let done: bool = false
+    while i < b.len() && !done {
+        let c: u8 = b[i]
+        if c == 93u8 { done = true; continue }
+        if c == 34u8 {
+            let pair: (str, u64) = json_string_at(json.clone(), i)
+            out.push(pair.0)
+            i = pair.1
+            continue
+        }
+        if c == 44u8 || c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 { i += 1u64; continue }
+        while i < b.len() && b[i] != 44u8 && b[i] != 93u8 { i += 1u64 }
+        if i < b.len() && b[i] == 44u8 { i += 1u64 }
+    }
+    out
+}
+
+/// Loads the store at `path`; a missing file or unreadable/garbage content yields defaults.
+pub fn store_load(path: str) -> Store needs { std.sys.Fs } {
+    let st: Store = store_defaults(path.clone())
+    let raw: str = try { std.sys.Fs.read_text(path.clone())? } catch { _ => return st }
+    let last: str = extract_str(raw.clone(), "last_session".clone())
+    let pins: Vec<str> = json_str_array(raw.clone(), "pinned".clone())
+    Store { path: path.clone(), last_session: last, pinned: pins }
+}
+
+/// Serializes the store as {"last_session":"…","pinned":["…"]}.
+pub fn store_json(st: Store) -> str {
+    let parts: str = ""
+    let i: u64 = 0u64
+    while i < st.pinned.len() {
+        let p: str = st.pinned.get(i) ?? ""
+        if i > 0u64 { parts = "${parts}," }
+        parts = "${parts}\"${json_escape(p.clone())}\""
+        i += 1u64
+    }
+    "{\"last_session\":\"${json_escape(st.last_session.clone())}\",\"pinned\":[${parts}]}"
+}
+
+/// Writes the store to `st.path`, creating parent directories. Returns true on success.
+pub fn store_save(st: Store) -> bool needs { std.sys.Fs } {
+    if st.path.len() == 0u64 { return false }
+    let body: str = store_json(st.clone())
+    let par: str = std.path.parent(st.path.clone()) ?? "".clone()
+    if par.len() > 0u64 {
+        try { std.sys.Fs.make_dir_all(par.clone())? } catch { _ => () }
+    }
+    let wrote: bool = true
+    try { std.sys.Fs.write(st.path.clone(), std.bytes.of_str(body.clone()))? } catch { _ => { wrote = false } }
+    wrote
+}
+
+/// The last opened session id ("" when none).
+pub fn store_last(st: Store) -> str {
+    st.last_session.clone()
+}
+
+/// Records `id` as the last opened session.
+pub fn store_set_last(mut st: Store, id: str) {
+    st.last_session = id.clone()
+}
+
+/// Flips the pin on `id`; returns true when `id` is pinned afterwards.
+pub fn store_toggle_pin(mut st: Store, id: str) -> bool {
+    let found: i64 = -1i64
+    let i: u64 = 0u64
+    while i < st.pinned.len() {
+        let p: str = st.pinned.get(i) ?? ""
+        if p == id.clone() { found = i.to_i64() }
+        i += 1u64
+    }
+    if found >= 0i64 {
+        let next: Vec<str> = []
+        let k: u64 = 0u64
+        while k < st.pinned.len() {
+            if k != found.to_u64() {
+                next.push((st.pinned.get(k) ?? "").clone())
+            }
+            k += 1u64
+        }
+        st.pinned = next
+        return false
+    }
+    st.pinned.push(id.clone())
+    true
+}
+
+/// Whether `id` is currently pinned.
+pub fn store_is_pinned(st: Store, id: str) -> bool {
+    let i: u64 = 0u64
+    while i < st.pinned.len() {
+        if (st.pinned.get(i) ?? "") == id.clone() { return true }
+        i += 1u64
+    }
+    false
+}
+
+/// Request body for creating/renaming a session: {"title":"…"}.
+pub fn session_title_body(title: str) -> str {
+    "{\"title\":\"${json_escape(title.clone())}\"}"
+}
+
+/// Extracts the session id from a create response (`id`, else `session_id`).
+fn session_id_of(json: str) -> str {
+    let id: str = extract_str(json.clone(), "id".clone())
+    if id.len() > 0u64 { return id }
+    extract_str(json.clone(), "session_id".clone())
+}
+
+/// POST /api/sessions with {"title":"…"}; returns (ok, session id | error).
+pub fn api_create_session(base: str, key: str, title: str) -> (bool, str) needs { http.Client, std.sys.Clock } {
+    let body: str = session_title_body(title.clone())
+    let ok: bool = false
+    let msg: str = "".clone()
+    match do_post_json("${base}/api/sessions", key.clone(), body.clone()) {
+        .Ok(txt) => {
+            let id: str = session_id_of(txt.clone())
+            if id.len() > 0u64 {
+                ok = true
+                msg = id.clone()
+            } else {
+                msg = "no session id in response".clone()
+            }
+        }
+        .Err(e) => { msg = e.clone() }
+    }
+    (ok, msg)
+}
+
+/// Executes a prepared request with an optional bearer token; true on a 2xx response.
+fn exec_ok(r0: http.ClientRequest, key: str) -> bool needs { http.Client } {
+    let r1: http.ClientRequest = if key.len() > 0u64 { try { r0.clone().with_bearer(key.clone())? } catch { _ => r0.clone() } } else { r0.clone() }
+    let resp: http.ClientResponse = try {
+        http.Client.execute(r1)?
+    } catch {
+        http.ClientError.Request { .. } => return false,
+        http.ClientError.Response { .. } => return false,
+    }
+    resp.is_ok()
+}
+
+/// DELETE /api/sessions/{id}; true on success.
+pub fn api_delete_session(base: str, key: str, id: str) -> bool needs { http.Client } {
+    let url: str = "${base}/api/sessions/${id}"
+    let r0 = http.ClientRequest.delete(url.clone()).with_timeout(http.ClientTimeout { total_ms: 30_000 })
+    exec_ok(r0, key.clone())
+}
+
+/// PATCH /api/sessions/{id} with {"title":"…"}; true on success.
+pub fn api_rename_session(base: str, key: str, id: str, title: str) -> bool needs { http.Client } {
+    let url: str = "${base}/api/sessions/${id}"
+    let body: str = session_title_body(title.clone())
+    let r0 = http.ClientRequest.patch(url.clone()).with_json_body(body.clone()).with_timeout(http.ClientTimeout { total_ms: 30_000 })
+    exec_ok(r0, key.clone())
+}
