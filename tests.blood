@@ -56,3 +56,33 @@ test "trim_ws trims spaces, tabs and CR" {
     assert trim_ws("".clone()) == ""
     assert trim_ws("   ".clone()) == ""
 }
+
+test "json_objects splits a sessions payload" {
+    let j: str = "{\"sessions\":[{\"id\":\"s1\",\"title\":\"First\"},{\"session_id\":\"s2\",\"title\":\"Second\"}]}"
+    let objs: Vec<str> = json_objects(j.clone())
+    assert objs.len() >= 2u64
+}
+
+test "parse_sessions reads id/session_id + title" {
+    let j: str = "{\"sessions\":[{\"id\":\"abc\",\"title\":\"Chat one\"},{\"session_id\":\"def\",\"title\":\"Chat two\"}]}"
+    let rows: Vec<SessionRow> = parse_sessions(j.clone())
+    assert rows.len() == 2u64
+    assert (rows.get(0u64) ?? SessionRow { id: "".clone(), title: "".clone() }).id == "abc"
+    assert (rows.get(0u64) ?? SessionRow { id: "".clone(), title: "".clone() }).title == "Chat one"
+    assert (rows.get(1u64) ?? SessionRow { id: "".clone(), title: "".clone() }).id == "def"
+}
+
+test "parse_sessions falls back to (untitled) and ignores non-session objects" {
+    let j: str = "{\"ok\":true,\"sessions\":[{\"id\":\"x\"}]}"
+    let rows: Vec<SessionRow> = parse_sessions(j.clone())
+    assert rows.len() == 1u64
+    assert (rows.get(0u64) ?? SessionRow { id: "".clone(), title: "".clone() }).title == "(untitled)"
+}
+
+test "parse_messages keeps only user/assistant turns" {
+    let j: str = "{\"messages\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":\"hi\"},{\"role\":\"assistant\",\"content\":\"hello\"}]}"
+    let p: (Vec<str>, Vec<str>) = parse_messages(j.clone())
+    assert p.0.len() == 2u64
+    assert (p.0.get(0u64) ?? "") == "user"
+    assert (p.1.get(1u64) ?? "") == "hello"
+}

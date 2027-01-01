@@ -1,5 +1,7 @@
-// window.blood — a real X11 desktop window for bhermes (no Electron, no GTK):
+// window.blood — a native X11 desktop shell for Hermes (no Electron):
 // Xlib via `extern service`, frames rendered by bloom's software rasterizer, blitted with XPutImage.
+// v0.4.0: sessions sidebar (/api/sessions), session switching + message loading, wheel scroll,
+// input history, Tab focus, Ctrl+N new chat, mouse clicks in the sidebar.
 namespace bhermes
 
 extern service X11 {
@@ -24,8 +26,9 @@ extern service X11 {
     fn XCloseDisplay(d: u64) -> i32 = "XCloseDisplay";
 }
 
-pub const WIN_W: u64 = 900u64
-pub const WIN_H: u64 = 560u64
+pub const WIN_W: u64 = 1000u64
+pub const WIN_H: u64 = 600u64
+const SIDEBAR_W: f32 = 230.0f32
 
 fn nap_ms(ms: u64) needs { std.sys.Clock } {
     let start: i64 = std.time.wall_ns()
@@ -34,16 +37,106 @@ fn nap_ms(ms: u64) needs { std.sys.Clock } {
     while now - start < want { now = std.time.wall_ns() }
 }
 
-/// Chat state for the window (messages + input line).
+/// One session row from GET /api/sessions.
+pub struct SessionRow {
+    id: str
+    title: str
+}
+
+/// Chat state for the window.
 pub struct Chat {
+    sessions: Vec<SessionRow>
+    sel_sess: u64
+    session_id: str
     roles: Vec<str>
     texts: Vec<str>
     input: str
     status: str
+    scroll: u64
+    focus_sidebar: bool
+    hist: Vec<str>
+    hist_pos: i64
 }
 
 fn chat_new() -> Chat {
-    Chat { roles: [], texts: [], input: "", status: "type a message, Enter sends, Esc quits".clone() }
+    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64 }
+}
+
+
+
+/// Splits `json` into leaf `{...}` objects (no nested `{`), e.g. session rows or messages.
+pub fn json_objects(json: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let b: [u8] = json.clone()
+    let i: u64 = 0u64
+    while i < b.len() {
+        if b[i] == 123u8 {
+            let depth: u64 = 0u64
+            let j: u64 = i
+            let done: bool = false
+            while j < b.len() && !done {
+                if b[j] == 123u8 { depth += 1u64 }
+                if b[j] == 125u8 {
+                    depth -= 1u64
+                    if depth == 0u64 {
+                        let obj: Vec<u8> = []
+                        let nested: bool = false
+                        let n2: u64 = i + 1u64
+                        while n2 < j {
+                            if b[n2] == 123u8 { nested = true }
+                            n2 += 1u64
+                        }
+                        let k: u64 = i
+                        while k <= j { obj.push(b[k]); k += 1u64 }
+                        if !nested { out.push(obj.to_str() ?? "") }
+                        i = i + 1u64
+                        done = true
+                    }
+                }
+                j += 1u64
+            }
+            if !done { i = b.len() }
+        } else { i += 1u64 }
+    }
+    out
+}
+
+/// Parses GET /api/sessions into rows (id + title).
+pub fn parse_sessions(json: str) -> Vec<SessionRow> {
+    let out: Vec<SessionRow> = []
+    let objs: Vec<str> = json_objects(json.clone())
+    let i: u64 = 0u64
+    while i < objs.len() {
+        let o: str = objs.get(i) ?? ""
+        let id0: str = extract_str(o.clone(), "id".clone())
+        let id1: str = extract_str(o.clone(), "session_id".clone())
+        let id: str = if id1.len() > 0u64 { id1.clone() } else { id0.clone() }
+        let title: str = extract_str(o.clone(), "title".clone())
+        if id.len() > 0u64 && (id0.len() > 0u64 || id1.len() > 0u64) {
+            out.push(SessionRow { id: id, title: if title.len() > 0u64 { title } else { "(untitled)".clone() } })
+        }
+        i += 1u64
+    }
+    out
+}
+
+/// Parses GET /api/sessions/{id}/messages into (role, content) pairs.
+pub fn parse_messages(json: str) -> (Vec<str>, Vec<str>) {
+    let roles: Vec<str> = []
+    let texts: Vec<str> = []
+    let objs: Vec<str> = json_objects(json.clone())
+    let i: u64 = 0u64
+    while i < objs.len() {
+        let o: str = objs.get(i) ?? ""
+        let c: str = extract_str(o.clone(), "content".clone())
+        let r0: str = extract_str(o.clone(), "role".clone())
+        if c.len() > 0u64 && (r0 == "user".clone() || r0 == "assistant".clone()) {
+            roles.push(r0.clone())
+            texts.push(c.clone())
+        }
+        i += 1u64
+    }
+    (roles, texts)
 }
 
 /// Wraps `txt` at `max_w` pixels; returns visual lines.
@@ -74,7 +167,7 @@ fn wrap_lines(fbytes: [u8], size: f32, max_w: f32, txt: str) -> Vec<str> {
     out
 }
 
-/// Builds the chat frame (bloom scene) for the current state.
+/// Builds the frame for the current state.
 pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
     let fb: [u8] = fbytes.view_of()
     let s: bloom.Scene = bloom.scene(WIN_W, WIN_H)
@@ -83,11 +176,32 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
     bloom.rrect(mut s, 0.0f32, 0.0f32, WIN_W.to_f32(), WIN_H.to_f32(), 0.0f32, bloom.col(10u8, 12u8, 15u8))
     bloom.rrect(mut s, 0.0f32, 0.0f32, WIN_W.to_f32(), 44.0f32, 0.0f32, bloom.col(16u8, 21u8, 27u8))
     bloom.rect(mut s, 0.0f32, 43.0f32, WIN_W.to_f32(), 1.0f32, bloom.col(34u8, 44u8, 54u8))
-    let _ = bloom.draw_text_top(mut s, fb.clone(), 18.0f32, 12.0f32, 15.0f32, "bhermes · Hermes Agent".clone(), bone)
-    let _ = bloom.draw_text_top(mut s, fb.clone(), 660.0f32, 14.0f32, 12.0f32, "${st.roles.len()} messages".clone(), dim)
+    let _ = bloom.draw_text_top(mut s, fb.clone(), 18.0f32, 12.0f32, 15.0f32, "bhermes · Hermes".clone(), bone.clone())
+    let _ = bloom.draw_text_top(mut s, fb.clone(), 880.0f32, 14.0f32, 12.0f32, "${st.roles.len()} messages".clone(), dim.clone())
 
-    let area_x: f32 = 20.0f32
-    let area_w: f32 = 860.0f32
+    // sidebar
+    bloom.rect(mut s, 0.0f32, 44.0f32, SIDEBAR_W, WIN_H.to_f32() - 44.0f32, bloom.col(13u8, 17u8, 22u8))
+    bloom.rect(mut s, SIDEBAR_W - 1.0f32, 44.0f32, 1.0f32, WIN_H.to_f32() - 44.0f32, bloom.col(30u8, 40u8, 50u8))
+    let _ = bloom.draw_text_top(mut s, fb.clone(), 14.0f32, 54.0f32, 11.0f32, "SESSIONS".clone(), dim.clone())
+    let si: u64 = 0u64
+    while si < st.sessions.len() && si < 18u64 {
+        let row: SessionRow = st.sessions.get(si) ?? SessionRow { id: "".clone(), title: "".clone() }
+        let ry: f32 = 76.0f32 + si.to_f32() * 28.0f32
+        let sel: bool = si == st.sel_sess
+        if sel {
+            bloom.rrect(mut s, 8.0f32, ry, SIDEBAR_W - 16.0f32, 24.0f32, 5.0f32, bloom.col(36u8, 52u8, 66u8))
+            bloom.rect(mut s, 8.0f32, ry + 3.0f32, 3.0f32, 18.0f32, bloom.col(255u8, 138u8, 31u8))
+        }
+        let _ = bloom.draw_text_top(mut s, fb.clone(), 18.0f32, ry + 5.0f32, 12.0f32, clip_text(row.title.clone(), 26u64), if sel { bloom.col(240u8, 236u8, 228u8) } else { bloom.col(170u8, 180u8, 190u8) })
+        si += 1u64
+    }
+    if st.sessions.len() == 0u64 {
+        let _ = bloom.draw_text_top(mut s, fb.clone(), 14.0f32, 80.0f32, 11.0f32, "no sessions (Ctrl+N new)".clone(), dim.clone())
+    }
+
+    // messages
+    let area_x: f32 = SIDEBAR_W + 14.0f32
+    let area_w: f32 = WIN_W.to_f32() - SIDEBAR_W - 40.0f32
     let area_top: f32 = 60.0f32
     let lines: Vec<str> = []
     let colors: Vec<bloom.Color> = []
@@ -109,31 +223,46 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
         i += 1u64
     }
     let row_h: f32 = 20.0f32
-    let max_rows: u64 = 20u64
+    let max_rows: u64 = 21u64
     let total: u64 = lines.len()
-    let first: u64 = if total > max_rows { total - max_rows } else { 0u64 }
+    let base_first: u64 = if total > max_rows { total - max_rows } else { 0u64 }
+    let first: u64 = if base_first > st.scroll { base_first - st.scroll } else { 0u64 }
     let r: u64 = first
     while r < total && r < first + max_rows {
         let y: f32 = area_top + (r - first).to_f32() * row_h
-        let _ = bloom.draw_text_top(mut s, fb.clone(), area_x + 12.0f32, y, 13.0f32, lines.get(r) ?? "", colors.get(r) ?? bone.clone())
+        let _ = bloom.draw_text_top(mut s, fb.clone(), area_x, y, 13.0f32, lines.get(r) ?? "", colors.get(r) ?? bone.clone())
         r += 1u64
+    }
+    if st.scroll > 0u64 {
+        let _ = bloom.draw_text_top(mut s, fb.clone(), WIN_W.to_f32() - 90.0f32, 48.0f32, 10.0f32, "↑${st.scroll}".clone(), dim.clone())
     }
 
     // input box
-    let by: f32 = 500.0f32
-    bloom.rrect(mut s, 20.0f32, by, 860.0f32, 40.0f32, 6.0f32, bloom.col(12u8, 17u8, 22u8))
-    bloom.rstroke(mut s, 20.0f32, by, 860.0f32, 40.0f32, 6.0f32, 1.5f32, bloom.col(255u8, 138u8, 31u8))
+    let by: f32 = 536.0f32
+    let bx: f32 = SIDEBAR_W + 14.0f32
+    let bw: f32 = WIN_W.to_f32() - bx - 20.0f32
+    bloom.rrect(mut s, bx, by, bw, 40.0f32, 6.0f32, bloom.col(12u8, 17u8, 22u8))
+    bloom.rstroke(mut s, bx, by, bw, 40.0f32, 6.0f32, 1.5f32, if st.focus_sidebar { bloom.col(79u8, 127u8, 122u8) } else { bloom.col(255u8, 138u8, 31u8) })
     let tw: f32 = bloom.text_width(fb.clone(), 14.0f32, st.input.clone())
-    let shift: f32 = if tw > 830.0f32 { tw - 830.0f32 } else { 0.0f32 }
-    bloom.push_clip(mut s, 24.0f32, by + 4.0f32, 852.0f32, 32.0f32)
-    let _ = bloom.draw_text_top(mut s, fb.clone(), 30.0f32 - shift, by + 10.0f32, 14.0f32, st.input.clone(), bone.clone())
-    bloom.rect(mut s, 30.0f32 - shift + tw + 1.0f32, by + 10.0f32, 1.5f32, 20.0f32, bloom.col(255u8, 138u8, 31u8))
+    let shift: f32 = if tw > bw - 30.0f32 { tw - (bw - 30.0f32) } else { 0.0f32 }
+    bloom.push_clip(mut s, bx + 4.0f32, by + 4.0f32, bw - 8.0f32, 32.0f32)
+    let _ = bloom.draw_text_top(mut s, fb.clone(), bx + 10.0f32 - shift, by + 10.0f32, 14.0f32, st.input.clone(), bone.clone())
+    bloom.rect(mut s, bx + 10.0f32 - shift + tw + 1.0f32, by + 10.0f32, 1.5f32, 20.0f32, bloom.col(255u8, 138u8, 31u8))
     bloom.pop_clip(mut s)
-    let _ = bloom.draw_text_top(mut s, fb.clone(), 20.0f32, 46.0f32, 11.0f32, st.status.clone(), dim.clone())
+    let _ = bloom.draw_text_top(mut s, fb.clone(), bx, 508.0f32, 11.0f32, st.status.clone(), dim.clone())
     s
 }
 
-/// Renders `sc` and blits it into the window (RGBA → BGRX → XImage → XPutImage → XFree).
+fn clip_text(s: str, max: u64) -> str {
+    let b: [u8] = s.clone()
+    if b.len() <= max { return s.clone() }
+    let out: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < max { out.push(b[i]); i += 1u64 }
+    "${out.to_str() ?? ""}…"
+}
+
+/// Blits `sc` into the window (RGBA → BGRX → XImage → XPutImage → XFree).
 fn blit_scene(d: u64, w: u64, gc: u64, vis: u64, depth: u64, mut sc: bloom.Scene) needs { bhermes.X11 } {
     let rgba: Vec<u8> = bloom.render(mut sc, bloom.col(10u8, 12u8, 15u8))
     let n: u64 = rgba.len() / 4u64
@@ -153,7 +282,34 @@ fn blit_scene(d: u64, w: u64, gc: u64, vis: u64, depth: u64, mut sc: bloom.Scene
     let _ = X11.XFlush(d)
 }
 
-/// Interactive chat window: Esc or window close ends it. Returns 0.
+fn rd_i32(ev: [u8; 192], off: u64) -> i32 {
+    let b0: u32 = ev[off].to_u32()
+    let b1: u32 = ev[off + 1u64].to_u32()
+    let b2: u32 = ev[off + 2u64].to_u32()
+    let b3: u32 = ev[off + 3u64].to_u32()
+    (b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32)).to_i32()
+}
+
+/// Loads one session's messages into the state (GET /api/sessions/{id}/messages).
+fn open_session(mut st: Chat, base: str, key: str, idx: u64) needs { http.Client, std.sys.Clock } {
+    let row: SessionRow = st.sessions.get(idx) ?? SessionRow { id: "".clone(), title: "".clone() }
+    if row.id.len() == 0u64 { return }
+    st.sel_sess = idx
+    st.session_id = row.id.clone()
+    match do_get("${base}/api/sessions/${row.id}/messages", key.clone()) {
+        .Ok(body) => {
+            let parsed: (Vec<str>, Vec<str>) = parse_messages(body.clone())
+            st.roles = parsed.0
+            st.texts = parsed.1
+            st.scroll = 0u64
+            st.status = "opened · ${row.title}".clone()
+        }
+        .Err(e) => { st.status = "open failed: ${e}".clone() }
+    }
+    st.focus_sidebar = false
+}
+
+/// Interactive desktop window: Esc or window close ends it. Returns 0.
 pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>) -> u8 needs { std.sys.Stdio, std.os.Libc, std.sys.Clock, http.Client, bhermes.X11 } {
     let d: u64 = X11.XOpenDisplay(.None)
     if d == 0u64 {
@@ -172,6 +328,14 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>) -> u8 needs 
     let depth: u64 = X11.XDefaultDepth(d, scr)
 
     let st: Chat = chat_new()
+    match do_get("${base}/api/sessions?limit=30", key.clone()) {
+        .Ok(body) => {
+            st.sessions = parse_sessions(body.clone())
+            st.status = "sessions: ${st.sessions.len()}".clone()
+        }
+        .Err(e) => { st.status = "sessions unavailable: ${e}".clone() }
+    }
+
     let ev: [u8; 192] = [0u8; 192]
     let running: bool = true
     let dirty: bool = true
@@ -187,15 +351,36 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>) -> u8 needs 
             let ty: u8 = ev[0]
             if ty == 2u8 {
                 let ks: u64 = X11.XLookupKeysym(ev, 0i32)
-                if ks == 65293u64 {
+                let ctrl: bool = (rd_i32(ev, 72u64) & 4i32) != 0i32
+                if ctrl && (ks == 110u64 || ks == 78u64) {
+                    st.session_id = "".clone()
+                    st.roles = []
+                    st.texts = []
+                    st.scroll = 0u64
+                    st.input = "".clone()
+                    st.status = "new chat".clone()
+                    dirty = true
+                } else if ks == 65289u64 {
+                    st.focus_sidebar = !st.focus_sidebar
+                    dirty = true
+                } else if ks == 65307u64 {
+                    running = false
+                } else if st.focus_sidebar {
+                    if ks == 65364u64 && st.sel_sess + 1u64 < st.sessions.len() { st.sel_sess += 1u64; dirty = true }
+                    if ks == 65362u64 && st.sel_sess > 0u64 { st.sel_sess -= 1u64; dirty = true }
+                    if ks == 65293u64 { open_session(mut st, base.clone(), key.clone(), st.sel_sess); dirty = true }
+                } else if ks == 65293u64 {
                     let t: str = trim_ws(st.input.clone())
                     if t.len() > 0u64 {
                         st.roles.push("user".clone())
                         st.texts.push(t.clone())
+                        st.hist.push(t.clone())
+                        st.hist_pos = -1i64
                         st.input = "".clone()
+                        st.scroll = 0u64
                         st.status = "thinking…".clone()
                         blit_scene(d, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()))
-                        let body: str = chat_body_multi(model.clone(), st.roles.clone(), st.texts.clone(), "".clone())
+                        let body: str = chat_body_multi(model.clone(), st.roles.clone(), st.texts.clone(), st.session_id.clone())
                         match do_post_json("${base}/v1/chat/completions", key.clone(), body.clone()) {
                             .Ok(resp) => {
                                 let answer: str = reply_text(resp)
@@ -214,12 +399,46 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>) -> u8 needs 
                 } else if ks == 65288u64 {
                     if st.input.len() > 0u64 { st.input = drop_last(st.input.clone()) }
                     dirty = true
-                } else if ks == 65307u64 {
-                    running = false
+                } else if ks == 65365u64 || ks == 65366u64 {
+                    if ks == 65365u64 { st.scroll += 5u64 } else if st.scroll >= 5u64 { st.scroll -= 5u64 } else { st.scroll = 0u64 }
+                    dirty = true
+                } else if ks == 65362u64 || ks == 65364u64 {
+                    if st.hist.len() > 0u64 {
+                        if ks == 65362u64 {
+                            if st.hist_pos < 0i64 { st.hist_pos = (st.hist.len() - 1u64).to_i64() } else if st.hist_pos > 0i64 { st.hist_pos -= 1i64 }
+                            st.input = st.hist.get(st.hist_pos.to_u64()) ?? "".clone()
+                        } else if st.hist_pos >= 0i64 {
+                            if st.hist_pos + 1i64 < st.hist.len().to_i64() {
+                                st.hist_pos += 1i64
+                                st.input = st.hist.get(st.hist_pos.to_u64()) ?? "".clone()
+                            } else {
+                                st.hist_pos = -1i64
+                                st.input = "".clone()
+                            }
+                        }
+                        dirty = true
+                    }
                 } else if ks >= 32u64 && ks <= 126u64 {
                     let ch: Vec<u8> = [(ks).to_u8()]
                     st.input = "${st.input}${ch.to_str() ?? ""}"
                     dirty = true
+                }
+            }
+            if ty == 4u8 {
+                let mx: i32 = rd_i32(ev, 64u64)
+                let my: i32 = rd_i32(ev, 68u64)
+                let btn: i32 = rd_i32(ev, 80u64)
+                if btn == 4i32 { st.scroll += 3u64; dirty = true }
+                if btn == 5i32 {
+                    if st.scroll >= 3u64 { st.scroll -= 3u64 } else { st.scroll = 0u64 }
+                    dirty = true
+                }
+                if btn == 1i32 && mx.to_f32() < SIDEBAR_W && my > 44i32 && my < 76i32 + 28i32 * 18i32 {
+                    let idx: i32 = (my - 76i32) / 28i32
+                    if idx >= 0i32 && idx.to_u64() < st.sessions.len() {
+                        open_session(mut st, base.clone(), key.clone(), idx.to_u64())
+                        dirty = true
+                    }
                 }
             }
             if ty == 17u8 { dirty = true }
