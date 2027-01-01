@@ -74,7 +74,7 @@ Electron → Blood mapping:
 | **M3** | markdown-lite (`md.blood`: `md_lines`, `md_wrap`, 9 tests) — wired into `chat_frame` (headings amber, bullets, quote, code green) | ✅ |
 | **M4** | session store (`sessions.blood`: load/save, last session, pin toggle, api create/delete/rename, 8 tests) — wired: last session restored on start, ★ pinned | ✅ |
 | **M5** | models picker (Ctrl+M, `/v1/models` → `parse_models`, chosen model kept in the store), command palette (Ctrl+K, 5 commands, filter), settings overlay | ✅ `smoke_palette.sh` + `docs/{models,model_picked,palette,settings}.png` |
-| **M6** | `/v1/runs` family: `runs.blood` (`run_start`, event parsing `run_event_name/line/text/terminal`, `run_approve`, `run_stop`, `stream_open_get`, `stream_take_events`), headless `bhermes run <input> [--approve once|deny]`; window blocks/approval dialog still todo | 🚧 core ✅ (`smoke_run.sh`), UI ⏳ |
+| **M6** | `/v1/runs` end-to-end: `runs.blood` + window run mode (palette `agent run`), coloured tool blocks (`●`/`✓`/`⚠`), APPROVAL dialog (o=once s=session a=always d=deny), streamed text | ✅ `smoke_run.sh` + `smoke_run_window.sh` (docs/approval.png, docs/run_blocks.png) |
 | **M7** | bgrammar: cron/kanban/gateway views, plugin host, i18n | todo |
 | **M8** | packaging: single binary, `.desktop`, icon, autostart, crash log | todo |
 

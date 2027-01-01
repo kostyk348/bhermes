@@ -127,6 +127,17 @@ orange input box with caret).
   `docs/models.png`, `docs/model_picked.png` (`model · deepseek-v4.1-flash`),
   `docs/palette.png` (`COMMANDS > set` → `settings`), `docs/settings.png` (api/model/store/sessions).
 
+## Desktop shell v0.4.4 — run mode in the window (tool blocks + approval dialog)
+
+- palette command **`agent run`** toggles run mode; Enter then sends the prompt as `POST /v1/runs` and
+  reads `GET /v1/runs/{id}/events`: `message.delta` streams into the live buffer, `tool.started`,
+  `tool.completed`, `subagent.*`, `run.completed` become coloured blocks (`●` amber, `✓` green, `⚠` coral);
+- `approval.request` opens the **APPROVAL dialog** (`o`=once, `s`=session, `a`=always, `d`=deny, Esc=deny):
+  the command is shown wrapped, the answer is POSTed to `/v1/runs/{id}/approval` and logged as `→ once (true)`;
+- blocks are drawn before the assistant answer; smoke `scripts/smoke_run_window.sh` → `docs/approval.png`
+  (dialog visible) and `docs/run_blocks.png` (● → ⚠ → → once (true) → ✓ → · run.completed → `hermes: all done`,
+  status `run done · 8 chars`).
+
 ## Desktop shell v0.4.3 — runs protocol (tool blocks + approvals), headless
 
 - `runs.blood`: `run_start` (POST `/v1/runs`), `run_event_name/lines/text/terminal` for SSE payloads
