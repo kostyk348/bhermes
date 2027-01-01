@@ -134,7 +134,22 @@ fn do_get(url: str, key: str) -> Result<str, str> needs { http.Client } {
     .Ok(txt)
 }
 
-fn do_post_json(url: str, key: str, body: str) -> Result<str, str> needs { http.Client } {
+fn do_post_json(url: str, key: str, body: str) -> Result<str, str> needs { http.Client, std.sys.Clock } {
+    let attempt: u64 = 0u64
+    while attempt < 4u64 {
+        let out: Result<str, str> = do_post_once(url.clone(), key.clone(), body.clone())
+        match out {
+            .Ok(t) => return .Ok(t),
+            .Err(e) => {
+                if attempt == 3u64 || !has_word(e.clone(), "cannot reach".clone()) { return .Err(e) }
+            }
+        }
+        wait_ms(80u64)
+        attempt += 1u64
+    }
+    .Err("cannot reach ${url}")
+}
+fn do_post_once(url: str, key: str, body: str) -> Result<str, str> needs { http.Client } {
     let r0 = http.ClientRequest.post(url.clone()).with_json_body(body.clone()).with_timeout(http.ClientTimeout { total_ms: 180_000 })
     let r1: http.ClientRequest = if key.len() > 0u64 { try { r0.clone().with_bearer(key.clone())? } catch { _ => r0.clone() } } else { r0.clone() }
     let resp: http.ClientResponse = try {
@@ -152,12 +167,81 @@ fn do_post_json(url: str, key: str, body: str) -> Result<str, str> needs { http.
     .Ok(txt)
 }
 
+/// Builds a chat body from an explicit message history (parallel role/content vectors).
+pub fn chat_body_multi(model: str, roles: Vec<str>, contents: Vec<str>, session: str) -> str {
+    let sess: str = if session.len() > 0u64 { ",\"session_id\":\"${json_escape(session.clone())}\"" } else { "" }
+    let parts: str = ""
+    let i: u64 = 0u64
+    while i < roles.len() && i < contents.len() {
+        if i > 0u64 { parts = "${parts}," }
+        let rl: str = roles.get(i) ?? "".clone()
+        let ct: str = contents.get(i) ?? "".clone()
+        parts = "${parts}{\"role\":\"${json_escape(rl.clone())}\",\"content\":\"${json_escape(ct.clone())}\"}"
+        i += 1u64
+    }
+    "{\"model\":\"${json_escape(model.clone())}\",\"stream\":false${sess},\"messages\":[${parts}]}"
+}
+
+fn read_line() -> str needs { std.os.Libc } {
+    let out: Vec<u8> = []
+    let done: bool = false
+    while !done {
+        let buf: [u8; 1] = [0u8; 1]
+        let rc: i64 = try { std.os.Libc.read(0i32, mut buf)? } catch { _ => -1i64 }
+        if rc <= 0i64 { done = true } else if buf[0] == 10u8 { done = true } else { out.push(buf[0]) }
+    }
+    out.to_str() ?? ""
+}
+
+/// Interactive multi-turn REPL: keeps the conversation history client-side.
+fn run_repl(base: str, key: str, model: str, session: str) -> u8 needs { std.sys.Stdio, std.os.Libc, http.Client, std.sys.Clock } {
+    let roles: Vec<str> = []
+    let contents: Vec<str> = []
+    out_line("bhermes repl — type a message, 'exit' or EOF to quit")
+    let running: bool = true
+    while running {
+        try { std.sys.Stdio.write_out("you> ")? } catch { _ => () }
+        let line: str = read_line()
+        let t: str = trim_ws(line.clone())
+        if t.len() == 0u64 { if line.len() == 0u64 { running = false }; continue }
+        if t == "exit".clone() || t == "quit".clone() { running = false; continue }
+        roles.push("user".clone())
+        contents.push(t.clone())
+        let body: str = chat_body_multi(model.clone(), roles.clone(), contents.clone(), session.clone())
+        match do_post_json("${base}/v1/chat/completions", key.clone(), body.clone()) {
+            .Ok(resp) => {
+                let answer: str = reply_text(resp)
+                out_line("hermes> ${answer}")
+                roles.push("assistant".clone())
+                contents.push(answer.clone())
+            }
+            .Err(e) => { out_line("hermes> (error) ${e}") }
+        }
+    }
+    0u8
+}
+
+fn trim_ws(s: str) -> str {
+    let b: [u8] = s.clone()
+    let a: u64 = 0u64
+    let e: u64 = b.len()
+    let mut_a: u64 = a
+    while mut_a < e && (b[mut_a] == 32u8 || b[mut_a] == 9u8 || b[mut_a] == 13u8) { mut_a += 1u64 }
+    let mut_e: u64 = e
+    while mut_e > mut_a && (b[mut_e - 1u64] == 32u8 || b[mut_e - 1u64] == 9u8 || b[mut_e - 1u64] == 13u8) { mut_e -= 1u64 }
+    let out: Vec<u8> = []
+    let i: u64 = mut_a
+    while i < mut_e { out.push(b[i]); i += 1u64 }
+    out.to_str() ?? ""
+}
+
 fn usage() needs { std.sys.Stdio } {
     out_line("bhermes — Hermes Agent API client (Blood)")
     out_line("usage:")
     out_line("  bhermes health                     GET /health")
     out_line("  bhermes models                     GET /v1/models")
     out_line("  bhermes chat \"prompt\" [--model M] [--session S]   POST /v1/chat/completions")
+    out_line("  bhermes repl [--model M] [--session S]            multi-turn chat (history client-side)")
     out_line("env: HERMES_API_URL (default http://127.0.0.1:8642), HERMES_API_KEY")
 }
 
@@ -206,8 +290,20 @@ pub fn main() -> u8 {
                 .Err(e) => { std.sys.Stdio.eprintln(e); return 2u8 }
             }
         }
+        if cmd == "repl".clone() {
+            let rmodel: str = "hermes".clone()
+            let rsession: str = "".clone()
+            let ri: u64 = 1u64
+            while ri < args.len() {
+                let ra: str = args.get(ri) ?? ""
+                if ra == "--model".clone() && ri + 1u64 < args.len() { rmodel = args.get(ri + 1u64) ?? rmodel; ri += 2u64; continue }
+                if ra == "--session".clone() && ri + 1u64 < args.len() { rsession = args.get(ri + 1u64) ?? ""; ri += 2u64; continue }
+                ri += 1u64
+            }
+            return run_repl(base.clone(), key.clone(), rmodel.clone(), rsession.clone())
+        }
         if cmd == "help".clone() || cmd == "--help".clone() || cmd == "-h".clone() { usage(); return 0u8 }
-        if cmd == "--version".clone() { out_line("bhermes 0.1.0"); return 0u8 }
+        if cmd == "--version".clone() { out_line("bhermes 0.2.0"); return 0u8 }
         usage()
         1u8
     }
@@ -228,4 +324,17 @@ fn push_utf8(mut out: Vec<u8>, cp: u32) {
 
 fn out_line(s: str) needs { std.sys.Stdio } {
     try { std.sys.Stdio.write_out("${s}\n")? } catch { _ => () }
+}
+
+fn wait_ms(ms: u64) needs { std.sys.Clock } {
+    let start: i64 = std.time.wall_ns()
+    let want: i64 = (ms.to_i64()) * 1000000i64
+    let now: i64 = std.time.wall_ns()
+    while now - start < want {
+        now = std.time.wall_ns()
+    }
+}
+
+fn has_word(hay: str, needle: str) -> bool {
+    find_sub(hay, needle, 0u64) >= 0i64
 }

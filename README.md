@@ -41,3 +41,27 @@ the reply is parsed (`pong from stub`), the request line is `POST /v1/chat/compl
 - Terminal/CLI only: a graphical window (bloom raster + window host) is the next slice.
 
 Dependencies: Blood's own `http` + `tls` packages (locked in `package.lock`). License: MIT.
+
+## v0.2.0 — multi-turn REPL and connection retry
+
+`bhermes repl` keeps the conversation client-side and sends the whole history on every turn:
+
+```
+$ bhermes repl
+bhermes repl — type a message, 'exit' or EOF to quit
+you> hello
+hermes> hi! how can I help?
+you> what is 2+2
+hermes> 4
+you> exit
+```
+
+- new `chat_body_multi(model, roles, contents, session)` builds `{"model":…,"stream":false,"messages":[{role,content},…]}`;
+- `read_line()` reads stdin byte-by-byte via `std.os.Libc.read` (no TTY mode needed — works piped);
+- `do_post_json` retries a refused connection 4 times with an 80 ms busy-wait (`std.time.wall_ns`), so a
+  freshly restarted gateway does not produce a spurious "cannot reach" error;
+- `scripts/smoke_repl.sh` runs a keep-listening `nc -lk` stub, pipes `first`, `second`, `exit` into
+  `bhermes repl`, asserts **2 replies** and that the **second request carries 3 messages including
+  `"role":"assistant"`** → `SMOKE_REPL OK`.
+
+`blood test` — 7 tests (adds `chat_body_multi` order/escaping and `trim_ws`).

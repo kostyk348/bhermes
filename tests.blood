@@ -40,3 +40,19 @@ test "find_sub finds offsets and returns -1 for misses" {
     assert find_sub("abc".clone(), "zz".clone(), 0u64) == -1i64
     assert find_sub("abc".clone(), "abc".clone(), 0u64) == 0i64
 }
+
+test "chat_body_multi encodes the whole history in order" {
+    let roles: Vec<str> = ["user".clone(), "assistant".clone(), "user".clone()]
+    let contents: Vec<str> = ["hi".clone(), "hello".clone(), "how are you".clone()]
+    let b: str = chat_body_multi("m".clone(), roles.clone(), contents.clone(), "s".clone())
+    assert std.text.contains(b.clone(), "{\"role\":\"user\",\"content\":\"hi\"},{\"role\":\"assistant\",\"content\":\"hello\"},{\"role\":\"user\",\"content\":\"how are you\"}")
+    assert std.text.contains(b.clone(), "\"session_id\":\"s\"")
+    assert std.text.contains(b.clone(), "\"stream\":false")
+    assert std.text.contains(b.clone(), "\"model\":\"m\"")
+}
+
+test "trim_ws trims spaces, tabs and CR" {
+    assert trim_ws("  hi\t\r".clone()) == "hi"
+    assert trim_ws("".clone()) == ""
+    assert trim_ws("   ".clone()) == ""
+}
