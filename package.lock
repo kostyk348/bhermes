@@ -1,6 +1,17 @@
 Lock {
   deps: [
     LockedDep {
+      name: "bloom"
+      url: "https://github.com/kostyk348/bloom.git"
+      version: "0.11.0"
+      ref: "refs/tags/v0.11.0"
+      commit: "3d802bd01f5b038ab6ffb5a09be424364c5c721a"
+      hash: "blake3:a151c7d23860ba00564a57a94ebaeb9df1a99b84484f0944d2f01d0286f3809c"
+      deps: ["image"]
+      caps: [.Clock, .Env, .Fs, .Process, .Stdio, .Tty]
+      allow_ffi: true
+    }
+    LockedDep {
       name: "html"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -18,6 +29,15 @@ Lock {
       path: "pkg/http"
       deps: ["html", "schedule", "tls", "tls.io"]
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    }
+    LockedDep {
+      name: "image"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.23"
+      commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+      hash: "blake3:20870c8acdd0f00938df9b12731d0baee38de3d8118a78e5c5dbd4322fcd6bea"
+      path: "pkg/image"
     }
     LockedDep {
       name: "schedule"

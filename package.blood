@@ -1,11 +1,15 @@
 Package {
     name: "bhermes"
-    version: "0.2.0"
+    version: "0.3.0"
     entry: "bhermes.main"
-    ffi: Ffi {}
+    ffi: Ffi {
+        symbols: ["XOpenDisplay", "XDefaultScreen", "XRootWindow", "XCreateSimpleWindow", "XMapWindow", "XFlush", "XStoreName", "XSelectInput", "XPending", "XNextEvent", "XLookupKeysym", "XCreateGC", "XDefaultVisual", "XDefaultDepth", "XCreateImage", "XPutImage", "XFree", "XDestroyWindow", "XCloseDisplay"]
+        common: Link { libs: ["X11"] }
+    }
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "bloom", source: .Git { url: "https://github.com/kostyk348/bloom.git", tag: "v0.11.0" }, allow_ffi: true, caps: [.Stdio, .Fs, .Env, .Clock, .Tty, .Process] }
     ]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }

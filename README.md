@@ -65,3 +65,33 @@ you> exit
   `"role":"assistant"`** → `SMOKE_REPL OK`.
 
 `blood test` — 7 tests (adds `chat_body_multi` order/escaping and `trim_ws`).
+
+## v0.3.0 — a real X11 desktop window on Blood (no Electron)
+
+`bhermes window [--model M]` opens a native 900×560 X11 window and draws the chat with **bloom**
+(our software rasterizer: TrueType text, rounded rects, scissor-clipped caret), blitted via `XPutImage`:
+
+```
+bhermes window                              # DISPLAY=:0, HERMES_API_URL / HERMES_API_KEY as before
+```
+
+- `window.blood`: `extern service X11` (`XOpenDisplay`, `XCreateSimpleWindow`, `XMapWindow`,
+  `XSelectInput`, `XPending`, `XNextEvent`, `XLookupKeysym`, `XCreateGC`, `XDefaultVisual/Depth`,
+  `XCreateImage`, `XPutImage`, `XFree`, `XDestroyWindow`, `XCloseDisplay`), `Ffi { common: Link { libs: ["X11"] } }`;
+- frame pipeline: `bloom.Scene` (header, wrapped message lines coloured per role, input box with orange
+  caret, status line) → `bloom.render` → RGBA→BGRX → `XImage` → `XPutImage` → `XFree`;
+- keys through `XLookupKeysym`: printable ASCII goes into the input line, BackSpace deletes, **Enter**
+  sends the whole history (`chat_body_multi`) to `/v1/chat/completions` and appends the reply,
+  **Esc** (or a window-manager close) exits;
+- dependency: `Dep { name: "bloom", source: .Git { url: "…/bloom.git", tag: "v0.11.0" }, allow_ffi: true }`
+  (the bloom package split into `bloom` lib + `bloom.apps` made this possible).
+
+`scripts/smoke_window.sh` — end-to-end proof: starts an `nc -lk` API stub, launches `bhermes window`,
+finds the window with `xdotool search --name '^bhermes$'`, **types `hi` + Return**, asserts the stub
+received `"content":"hi"`, takes a screenshot (`magick import -window`), then **Escape** must close the
+process → `SMOKE_WINDOW OK`. Screenshot: `docs/window.png` (header, `you: hi`, `hermes: pong from stub`,
+orange input box with caret).
+
+**Boundaries (v0.3.0):** single blocking request (the window freezes while the API answers — no worker
+thread yet), no scroll wheel, no text selection/clipboard, no IME, no resize handling, fixed 900×560,
+one font (DejaVuSans), no tool-approval UI (`/v1/runs` not used yet).

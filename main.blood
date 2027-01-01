@@ -242,6 +242,7 @@ fn usage() needs { std.sys.Stdio } {
     out_line("  bhermes models                     GET /v1/models")
     out_line("  bhermes chat \"prompt\" [--model M] [--session S]   POST /v1/chat/completions")
     out_line("  bhermes repl [--model M] [--session S]            multi-turn chat (history client-side)")
+    out_line("  bhermes window [--model M]                        X11 chat window (bloom raster + XPutImage)")
     out_line("env: HERMES_API_URL (default http://127.0.0.1:8642), HERMES_API_KEY")
 }
 
@@ -251,6 +252,7 @@ pub fn main() -> u8 {
         std.os.Libc,
         http.DnsLookup,
         http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }),
+        bhermes.X11,
     } {
         let args: Vec<str> = std.os.args()
         if args.len() == 0u64 { usage(); return 1u8 }
@@ -302,8 +304,25 @@ pub fn main() -> u8 {
             }
             return run_repl(base.clone(), key.clone(), rmodel.clone(), rsession.clone())
         }
+        if cmd == "window".clone() {
+            let wmodel: str = "hermes".clone()
+            let wi: u64 = 1u64
+            while wi < args.len() {
+                let wa: str = args.get(wi) ?? ""
+                if wa == "--model".clone() && wi + 1u64 < args.len() { wmodel = args.get(wi + 1u64) ?? wmodel; wi += 2u64; continue }
+                wi += 1u64
+            }
+            let fpath: str = "/usr/share/fonts/TTF/DejaVuSans.ttf".clone()
+            let fb: Vec<u8> = try {
+                std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded(fpath.clone(), 16u64 * 1024u64 * 1024u64)?)
+            } catch {
+                _ => Vec.with_capacity_u8(0u64)
+            }
+            if fb.len() == 0u64 { std.sys.Stdio.eprintln("bhermes window: cannot read ${fpath}"); return 1u8 }
+            return run_window(base.clone(), key.clone(), wmodel.clone(), fb)
+        }
         if cmd == "help".clone() || cmd == "--help".clone() || cmd == "-h".clone() { usage(); return 0u8 }
-        if cmd == "--version".clone() { out_line("bhermes 0.2.0"); return 0u8 }
+        if cmd == "--version".clone() { out_line("bhermes 0.3.0"); return 0u8 }
         usage()
         1u8
     }
