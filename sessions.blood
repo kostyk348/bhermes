@@ -5,6 +5,7 @@ namespace bhermes
 /// Local session preferences: where the store lives, the last opened session id, pinned ids.
 pub struct Store {
     model: str
+    theme: str
     path: str
     last_session: str
     pinned: Vec<str>
@@ -12,7 +13,7 @@ pub struct Store {
 
 /// Defaults for `path`: no last session, nothing pinned.
 fn store_defaults(path: str) -> Store {
-    Store { path: path.clone(), last_session: "".clone(), pinned: [], model: "".clone() }
+    Store { path: path.clone(), last_session: "".clone(), pinned: [], model: "".clone(), theme: "".clone() }
 }
 
 /// Reads `from` (index of an opening `"`) as a JSON string literal; returns the decoded text
@@ -79,7 +80,8 @@ pub fn store_load(path: str) -> Store needs { std.sys.Fs } {
     let last: str = extract_str(raw.clone(), "last_session".clone())
     let pins: Vec<str> = json_str_array(raw.clone(), "pinned".clone())
     let mdl: str = extract_str(raw.clone(), "model".clone())
-    Store { path: path.clone(), last_session: last, pinned: pins, model: mdl }
+    let thm: str = extract_str(raw.clone(), "theme".clone())
+    Store { path: path.clone(), last_session: last, pinned: pins, model: mdl, theme: thm }
 }
 
 /// Serializes the store as {"last_session":"…","pinned":["…"]}.
@@ -92,7 +94,7 @@ pub fn store_json(st: Store) -> str {
         parts = "${parts}\"${json_escape(p.clone())}\""
         i += 1u64
     }
-    "{\"last_session\":\"${json_escape(st.last_session.clone())}\",\"pinned\":[${parts}],\"model\":\"${json_escape(st.model.clone())}\"}"
+    "{\"last_session\":\"${json_escape(st.last_session.clone())}\",\"pinned\":[${parts}],\"model\":\"${json_escape(st.model.clone())}\",\"theme\":\"${json_escape(st.theme.clone())}\"}"
 }
 
 /// Writes the store to `st.path`, creating parent directories. Returns true on success.
@@ -126,6 +128,16 @@ pub fn store_set_model(mut st: Store, m: str) {
 /// The selected model ("" when none stored).
 pub fn store_model(st: Store) -> str {
     st.model.clone()
+}
+
+/// Records the selected theme name.
+pub fn store_set_theme(mut st: Store, t: str) {
+    st.theme = t.clone()
+}
+
+/// The selected theme name ("" when none stored).
+pub fn store_theme(st: Store) -> str {
+    st.theme.clone()
 }
 
 /// Flips the pin on `id`; returns true when `id` is pinned afterwards.

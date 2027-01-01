@@ -174,6 +174,12 @@ orange input box with caret).
 - layout is fluid: sidebar is fixed 230 px, the message area fills `w`, the status line sits `by-28` and the input box `by = h-64`; visible rows are computed from the height;
 - smoke `scripts/smoke_resize.sh` → `SMOKE_RESIZE OK` (`docs/resized.png` 1280x820, interface fills the window, input at the bottom).
 
+## Desktop shell v0.5.3 — themes (rig / amber / paper)
+
+- `theme.blood`: `Theme` struct (21 colours) × 3 (`theme_rig`, `theme_amber`, `theme_paper`), `theme_by_name`, `next_theme_name`;
+- window: every colour literal in `chat_frame`, `draw_overlay`, `draw_settings`, `draw_approval`, `push_md`, `push_blocks`, `md_color` now comes from the theme; palette `theme` cycles rig → amber → paper and saves `theme` in the store (`sessions.blood` `Store.theme`, restored on start);
+- tests: `theme_tests.blood` (3) → **65/65**; smoke `scripts/smoke_theme.sh` → `docs/theme_amber.png` (sepia dark with `you: hello` / `Heading` / `• one` / `plain tail`), `docs/theme_paper.png` (paper light, status `theme · paper`), store saved with `"theme":"paper"`.
+
 **Boundaries (v0.3.0):** single blocking request (the window freezes while the API answers — no worker
 thread yet), no scroll wheel, no text selection/clipboard, no IME, no resize handling, fixed 900×560,
 one font (DejaVuSans), no tool-approval UI (`/v1/runs` not used yet).

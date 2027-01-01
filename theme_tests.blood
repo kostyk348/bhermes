@@ -1,0 +1,20 @@
+// theme_tests.blood — unit tests for theme selection and cycling.
+namespace bhermes
+
+test "theme_by_name resolves all three themes" {
+    assert theme_by_name("rig".clone()).name == "rig"
+    assert theme_by_name("amber".clone()).name == "amber"
+    assert theme_by_name("paper".clone()).name == "paper"
+}
+
+test "theme_by_name falls back to rig for unknown names" {
+    assert theme_by_name("nope".clone()).name == "rig"
+    assert theme_by_name("".clone()).name == "rig"
+}
+
+test "next_theme_name cycles rig -> amber -> paper -> rig" {
+    assert next_theme_name("rig".clone()) == "amber"
+    assert next_theme_name("amber".clone()) == "paper"
+    assert next_theme_name("paper".clone()) == "rig"
+    assert next_theme_name("garbage".clone()) == "rig"
+}

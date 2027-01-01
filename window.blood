@@ -79,12 +79,14 @@ pub struct Chat {
     prompt_title: str
     prompt_text: str
     w: u64
+    theme: str
     h: u64
 }
 
 fn chat_new(store_path: str) -> Chat needs { std.sys.Fs } {
     let st0: Store = store_load(store_path)
-    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64, store: st0, live: "".clone(), models: [], cur_model: "".clone(), show_models: false, model_sel: 0u64, palette: false, pal_query: "".clone(), pal_sel: 0u64, settings: false, api_base: "".clone(), run_mode: false, blocks: [], approval: false, appr_cmd: "".clone(), jobs: [], show_jobs: false, jobs_sel: 0u64, prompt: false, prompt_mode: "".clone(), prompt_title: "".clone(), prompt_text: "".clone(), w: WIN_W, h: WIN_H }
+    let th0: str = if st0.theme.len() > 0u64 { st0.theme.clone() } else { "rig".clone() }
+    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64, store: st0, live: "".clone(), models: [], cur_model: "".clone(), show_models: false, model_sel: 0u64, palette: false, pal_query: "".clone(), pal_sel: 0u64, settings: false, api_base: "".clone(), run_mode: false, blocks: [], approval: false, appr_cmd: "".clone(), jobs: [], show_jobs: false, jobs_sel: 0u64, prompt: false, prompt_mode: "".clone(), prompt_title: "".clone(), prompt_text: "".clone(), w: WIN_W, h: WIN_H, theme: th0 }
 }
 
 
@@ -196,17 +198,18 @@ fn wrap_lines(fbytes: [u8], size: f32, max_w: f32, txt: str) -> Vec<str> {
 pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
     let fb: [u8] = fbytes.view_of()
     let s: bloom.Scene = bloom.scene(st.w, st.h)
-    let bone: bloom.Color = bloom.col(226u8, 221u8, 210u8)
-    let dim: bloom.Color = bloom.col(140u8, 152u8, 164u8)
-    bloom.rrect(mut s, 0.0f32, 0.0f32, st.w.to_f32(), st.h.to_f32(), 0.0f32, bloom.col(10u8, 12u8, 15u8))
-    bloom.rrect(mut s, 0.0f32, 0.0f32, st.w.to_f32(), 44.0f32, 0.0f32, bloom.col(16u8, 21u8, 27u8))
-    bloom.rect(mut s, 0.0f32, 43.0f32, st.w.to_f32(), 1.0f32, bloom.col(34u8, 44u8, 54u8))
+    let th: Theme = theme_by_name(st.theme.clone())
+    let bone: bloom.Color = th.text.clone()
+    let dim: bloom.Color = th.dim.clone()
+    bloom.rrect(mut s, 0.0f32, 0.0f32, st.w.to_f32(), st.h.to_f32(), 0.0f32, th.bg.clone())
+    bloom.rrect(mut s, 0.0f32, 0.0f32, st.w.to_f32(), 44.0f32, 0.0f32, th.bar.clone())
+    bloom.rect(mut s, 0.0f32, 43.0f32, st.w.to_f32(), 1.0f32, th.line.clone())
     let _ = bloom.draw_text_top(mut s, fb.clone(), 18.0f32, 12.0f32, 15.0f32, "bhermes · Hermes".clone(), bone.clone())
     let _ = bloom.draw_text_top(mut s, fb.clone(), 880.0f32, 14.0f32, 12.0f32, "${st.roles.len()} messages".clone(), dim.clone())
 
     // sidebar
-    bloom.rect(mut s, 0.0f32, 44.0f32, SIDEBAR_W, st.h.to_f32() - 44.0f32, bloom.col(13u8, 17u8, 22u8))
-    bloom.rect(mut s, SIDEBAR_W - 1.0f32, 44.0f32, 1.0f32, st.h.to_f32() - 44.0f32, bloom.col(30u8, 40u8, 50u8))
+    bloom.rect(mut s, 0.0f32, 44.0f32, SIDEBAR_W, st.h.to_f32() - 44.0f32, th.side.clone())
+    bloom.rect(mut s, SIDEBAR_W - 1.0f32, 44.0f32, 1.0f32, st.h.to_f32() - 44.0f32, th.border.clone())
     let _ = bloom.draw_text_top(mut s, fb.clone(), 14.0f32, 54.0f32, 11.0f32, "SESSIONS".clone(), dim.clone())
     let pins: Vec<str> = st.store.pinned.clone()
     let si: u64 = 0u64
@@ -216,10 +219,10 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
         let sel: bool = si == st.sel_sess
         let ttl: str = if contains_str(pins.clone(), row.id.clone()) { "★ ${row.title}" } else { row.title.clone() }
         if sel {
-            bloom.rrect(mut s, 8.0f32, ry, SIDEBAR_W - 16.0f32, 24.0f32, 5.0f32, bloom.col(36u8, 52u8, 66u8))
-            bloom.rect(mut s, 8.0f32, ry + 3.0f32, 3.0f32, 18.0f32, bloom.col(255u8, 138u8, 31u8))
+            bloom.rrect(mut s, 8.0f32, ry, SIDEBAR_W - 16.0f32, 24.0f32, 5.0f32, th.sel.clone())
+            bloom.rect(mut s, 8.0f32, ry + 3.0f32, 3.0f32, 18.0f32, th.accent.clone())
         }
-        let _ = bloom.draw_text_top(mut s, fb.clone(), 18.0f32, ry + 5.0f32, 12.0f32, clip_text(ttl.clone(), 26u64), if sel { bloom.col(240u8, 236u8, 228u8) } else { bloom.col(170u8, 180u8, 190u8) })
+        let _ = bloom.draw_text_top(mut s, fb.clone(), 18.0f32, ry + 5.0f32, 12.0f32, clip_text(ttl.clone(), 26u64), if sel { th.seltext.clone() } else { th.sideitem.clone() })
         si += 1u64
     }
     if st.sessions.len() == 0u64 {
@@ -238,7 +241,7 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
         let who: str = st.roles.get(i) ?? ""
         let body: str = st.texts.get(i) ?? ""
         if i + 1u64 == st.texts.len() && who == "assistant".clone() && st.blocks.len() > 0u64 {
-            push_blocks(mut lines, mut colors, st.blocks.clone(), fb.clone(), area_w, dim.clone())
+            push_blocks(mut lines, mut colors, st.blocks.clone(), fb.clone(), area_w, th.clone())
             blocks_done = true
         }
         if who == "user".clone() {
@@ -246,21 +249,21 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
             let k: u64 = 0u64
             while k < wrapped.len() {
                 lines.push(wrapped.get(k) ?? "")
-                colors.push(bloom.col(127u8, 200u8, 255u8))
+                colors.push(th.user.clone())
                 k += 1u64
             }
         } else {
-            push_md(mut lines, mut colors, body.clone(), fb.clone(), area_w, bone.clone(), dim.clone())
+            push_md(mut lines, mut colors, body.clone(), fb.clone(), area_w, th.clone())
         }
         lines.push("".clone())
         colors.push(dim.clone())
         i += 1u64
     }
     if !blocks_done && st.blocks.len() > 0u64 {
-        push_blocks(mut lines, mut colors, st.blocks.clone(), fb.clone(), area_w, dim.clone())
+        push_blocks(mut lines, mut colors, st.blocks.clone(), fb.clone(), area_w, th.clone())
     }
     if st.live.len() > 0u64 {
-        push_md(mut lines, mut colors, st.live.clone(), fb.clone(), area_w, bone.clone(), dim.clone())
+        push_md(mut lines, mut colors, st.live.clone(), fb.clone(), area_w, th.clone())
         lines.push("".clone())
         colors.push(dim.clone())
     }
@@ -283,45 +286,47 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
     let by: f32 = st.h.to_f32() - 64.0f32
     let bx: f32 = SIDEBAR_W + 14.0f32
     let bw: f32 = st.w.to_f32() - bx - 20.0f32
-    bloom.rrect(mut s, bx, by, bw, 40.0f32, 6.0f32, bloom.col(12u8, 17u8, 22u8))
-    bloom.rstroke(mut s, bx, by, bw, 40.0f32, 6.0f32, 1.5f32, if st.focus_sidebar { bloom.col(79u8, 127u8, 122u8) } else { bloom.col(255u8, 138u8, 31u8) })
+    bloom.rrect(mut s, bx, by, bw, 40.0f32, 6.0f32, th.side.clone())
+    bloom.rstroke(mut s, bx, by, bw, 40.0f32, 6.0f32, 1.5f32, if st.focus_sidebar { th.panel_border.clone() } else { th.accent.clone() })
     let tw: f32 = bloom.text_width(fb.clone(), 14.0f32, st.input.clone())
     let shift: f32 = if tw > bw - 30.0f32 { tw - (bw - 30.0f32) } else { 0.0f32 }
     bloom.push_clip(mut s, bx + 4.0f32, by + 4.0f32, bw - 8.0f32, 32.0f32)
     let _ = bloom.draw_text_top(mut s, fb.clone(), bx + 10.0f32 - shift, by + 10.0f32, 14.0f32, st.input.clone(), bone.clone())
-    bloom.rect(mut s, bx + 10.0f32 - shift + tw + 1.0f32, by + 10.0f32, 1.5f32, 20.0f32, bloom.col(255u8, 138u8, 31u8))
+    bloom.rect(mut s, bx + 10.0f32 - shift + tw + 1.0f32, by + 10.0f32, 1.5f32, 20.0f32, th.accent.clone())
     bloom.pop_clip(mut s)
     let _ = bloom.draw_text_top(mut s, fb.clone(), bx, by - 28.0f32, 11.0f32, st.status.clone(), dim.clone())
     if st.prompt {
-        draw_overlay(mut s, fb.clone(), st.prompt_title.clone(), ["${st.prompt_text}_".clone()], 0u64, "".clone(), bone.clone(), dim.clone())
+        draw_overlay(mut s, fb.clone(), st.prompt_title.clone(), ["${st.prompt_text}_".clone()], 0u64, "".clone(), th.clone())
     }
     if st.show_models {
-        draw_overlay(mut s, fb.clone(), "MODELS  ↑↓ · Enter · Esc".clone(), st.models.clone(), st.model_sel, st.cur_model.clone(), bone.clone(), dim.clone())
+        draw_overlay(mut s, fb.clone(), "MODELS  ↑↓ · Enter · Esc".clone(), st.models.clone(), st.model_sel, st.cur_model.clone(), th.clone())
     }
     if st.show_jobs {
-        draw_overlay(mut s, fb.clone(), "JOBS  ↑↓ · Esc".clone(), st.jobs.clone(), st.jobs_sel, "".clone(), bone.clone(), dim.clone())
+        draw_overlay(mut s, fb.clone(), "JOBS  ↑↓ · Esc".clone(), st.jobs.clone(), st.jobs_sel, "".clone(), th.clone())
     }
     if st.palette {
         let q: str = if st.pal_query.len() > 0u64 { "> ${st.pal_query}" } else { "type to filter".clone() }
-        draw_overlay(mut s, fb.clone(), "COMMANDS  ${q}".clone(), palette_cmds(st.pal_query.clone()), st.pal_sel, "".clone(), bone.clone(), dim.clone())
+        draw_overlay(mut s, fb.clone(), "COMMANDS  ${q}".clone(), palette_cmds(st.pal_query.clone()), st.pal_sel, "".clone(), th.clone())
     }
     if st.settings {
-        draw_settings(mut s, fb.clone(), st.clone(), bone.clone(), dim.clone())
+        draw_settings(mut s, fb.clone(), st.clone(), th.clone())
     }
     if st.approval {
-        draw_approval(mut s, fb.clone(), st.appr_cmd.clone(), bone.clone(), dim.clone())
+        draw_approval(mut s, fb.clone(), st.appr_cmd.clone(), th.clone())
     }
     s
 }
 
 /// Approval dialog overlay: the command a tool wants to run and the four answers.
-fn draw_approval(mut s: bloom.Scene, fb: [u8], cmd: str, bone: bloom.Color, dim: bloom.Color) {
+fn draw_approval(mut s: bloom.Scene, fb: [u8], cmd: str, th: Theme) {
+    let bone: bloom.Color = th.text.clone()
+    let dim: bloom.Color = th.dim.clone()
     let px: f32 = 260.0f32
     let py: f32 = 200.0f32
     let pw: f32 = 480.0f32
     let ph: f32 = 150.0f32
-    bloom.rrect(mut s, px, py, pw, ph, 8.0f32, bloom.col(30u8, 20u8, 22u8))
-    bloom.rstroke(mut s, px, py, pw, ph, 8.0f32, 1.5f32, bloom.col(255u8, 95u8, 109u8))
+    bloom.rrect(mut s, px, py, pw, ph, 8.0f32, th.approval_bg.clone())
+    bloom.rstroke(mut s, px, py, pw, ph, 8.0f32, 1.5f32, th.warn.clone())
     let _ = bloom.draw_text_top(mut s, fb.clone(), px + 14.0f32, py + 10.0f32, 11.0f32, "APPROVAL  o=once  s=session  a=always  d=deny".clone(), dim.clone())
     let lines: Vec<str> = wrap_lines(fb.clone(), 13.0f32, pw - 40.0f32, "cmd: ${cmd}")
     let i: u64 = 0u64
@@ -332,23 +337,25 @@ fn draw_approval(mut s: bloom.Scene, fb: [u8], cmd: str, bone: bloom.Color, dim:
 }
 
 /// Centered list overlay (model picker, command palette).
-fn draw_overlay(mut s: bloom.Scene, fb: [u8], title: str, items: Vec<str>, sel: u64, mark: str, bone: bloom.Color, dim: bloom.Color) {
+fn draw_overlay(mut s: bloom.Scene, fb: [u8], title: str, items: Vec<str>, sel: u64, mark: str, th: Theme) {
+    let bone: bloom.Color = th.text.clone()
+    let dim: bloom.Color = th.dim.clone()
     let px: f32 = 300.0f32
     let py: f32 = 110.0f32
     let pw: f32 = 400.0f32
     let ph: f32 = 340.0f32
-    bloom.rrect(mut s, px, py, pw, ph, 8.0f32, bloom.col(18u8, 24u8, 31u8))
-    bloom.rstroke(mut s, px, py, pw, ph, 8.0f32, 1.5f32, bloom.col(79u8, 127u8, 122u8))
+    bloom.rrect(mut s, px, py, pw, ph, 8.0f32, th.panel.clone())
+    bloom.rstroke(mut s, px, py, pw, ph, 8.0f32, 1.5f32, th.panel_border.clone())
     let _ = bloom.draw_text_top(mut s, fb.clone(), px + 14.0f32, py + 10.0f32, 11.0f32, title.clone(), dim.clone())
     let i: u64 = 0u64
     while i < items.len() && i < 14u64 {
         let it: str = items.get(i) ?? ""
         let y: f32 = py + 34.0f32 + i.to_f32() * 20.0f32
         if i == sel {
-            bloom.rrect(mut s, px + 8.0f32, y - 2.0f32, pw - 16.0f32, 19.0f32, 4.0f32, bloom.col(36u8, 52u8, 66u8))
+            bloom.rrect(mut s, px + 8.0f32, y - 2.0f32, pw - 16.0f32, 19.0f32, 4.0f32, th.sel.clone())
         }
         let label: str = if mark.len() > 0u64 && it == mark.clone() { "● ${it}" } else { "  ${it}" }
-        let _ = bloom.draw_text_top(mut s, fb.clone(), px + 16.0f32, y, 12.0f32, label.clone(), if i == sel { bloom.col(240u8, 236u8, 228u8) } else { bloom.col(180u8, 190u8, 200u8) })
+        let _ = bloom.draw_text_top(mut s, fb.clone(), px + 16.0f32, y, 12.0f32, label.clone(), if i == sel { th.seltext.clone() } else { th.item.clone() })
         i += 1u64
     }
     if items.len() == 0u64 {
@@ -357,13 +364,15 @@ fn draw_overlay(mut s: bloom.Scene, fb: [u8], title: str, items: Vec<str>, sel: 
 }
 
 /// Read-only settings overlay.
-fn draw_settings(mut s: bloom.Scene, fb: [u8], st: Chat, bone: bloom.Color, dim: bloom.Color) {
+fn draw_settings(mut s: bloom.Scene, fb: [u8], st: Chat, th: Theme) {
+    let bone: bloom.Color = th.text.clone()
+    let dim: bloom.Color = th.dim.clone()
     let px: f32 = 300.0f32
     let py: f32 = 130.0f32
     let pw: f32 = 400.0f32
     let ph: f32 = 240.0f32
-    bloom.rrect(mut s, px, py, pw, ph, 8.0f32, bloom.col(18u8, 24u8, 31u8))
-    bloom.rstroke(mut s, px, py, pw, ph, 8.0f32, 1.5f32, bloom.col(79u8, 127u8, 122u8))
+    bloom.rrect(mut s, px, py, pw, ph, 8.0f32, th.panel.clone())
+    bloom.rstroke(mut s, px, py, pw, ph, 8.0f32, 1.5f32, th.panel_border.clone())
     let _ = bloom.draw_text_top(mut s, fb.clone(), px + 14.0f32, py + 10.0f32, 11.0f32, "SETTINGS  Esc".clone(), dim.clone())
     let _ = bloom.draw_text_top(mut s, fb.clone(), px + 16.0f32, py + 38.0f32, 12.0f32, "api: ${st.api_base}".clone(), bone.clone())
     let _ = bloom.draw_text_top(mut s, fb.clone(), px + 16.0f32, py + 62.0f32, 12.0f32, "model: ${st.cur_model}".clone(), bone.clone())
@@ -374,7 +383,7 @@ fn draw_settings(mut s: bloom.Scene, fb: [u8], st: Chat, bone: bloom.Color, dim:
 
 /// Commands shown in the Ctrl+K palette, filtered by substring `q`.
 fn palette_cmds(q: str) -> Vec<str> {
-    let all: Vec<str> = ["new chat".clone(), "new session".clone(), "rename session".clone(), "delete session".clone(), "models".clone(), "jobs".clone(), "agent run".clone(), "reload sessions".clone(), "settings".clone(), "quit".clone()]
+    let all: Vec<str> = ["new chat".clone(), "new session".clone(), "rename session".clone(), "delete session".clone(), "models".clone(), "jobs".clone(), "agent run".clone(), "reload sessions".clone(), "theme".clone(), "settings".clone(), "quit".clone()]
     if q.len() == 0u64 { return all }
     let out: Vec<str> = []
     let i: u64 = 0u64
@@ -387,11 +396,12 @@ fn palette_cmds(q: str) -> Vec<str> {
 }
 
 /// Renders run event blocks (● tool / ⚠ approval / ✓ done) into the line/color buffers.
-fn push_blocks(mut lines: Vec<str>, mut colors: Vec<bloom.Color>, blocks: Vec<str>, fb: [u8], area_w: f32, dim: bloom.Color) {
+fn push_blocks(mut lines: Vec<str>, mut colors: Vec<bloom.Color>, blocks: Vec<str>, fb: [u8], area_w: f32, th: Theme) {
+    let dim: bloom.Color = th.dim.clone()
     let bi: u64 = 0u64
     while bi < blocks.len() {
         let bt: str = blocks.get(bi) ?? ""
-        let bcol: bloom.Color = if find_sub(bt.clone(), "●".clone(), 0u64) >= 0i64 { bloom.col(255u8, 179u8, 71u8) } else if find_sub(bt.clone(), "✓".clone(), 0u64) >= 0i64 { bloom.col(70u8, 242u8, 160u8) } else if find_sub(bt.clone(), "⚠".clone(), 0u64) >= 0i64 { bloom.col(255u8, 95u8, 109u8) } else { dim.clone() }
+        let bcol: bloom.Color = if find_sub(bt.clone(), "●".clone(), 0u64) >= 0i64 { th.h1.clone() } else if find_sub(bt.clone(), "✓".clone(), 0u64) >= 0i64 { th.code.clone() } else if find_sub(bt.clone(), "⚠".clone(), 0u64) >= 0i64 { th.warn.clone() } else { dim.clone() }
         let bw: Vec<str> = wrap_lines(fb.clone(), 13.0f32, area_w - 24.0f32, bt.clone())
         let bk: u64 = 0u64
         while bk < bw.len() {
@@ -404,14 +414,16 @@ fn push_blocks(mut lines: Vec<str>, mut colors: Vec<bloom.Color>, blocks: Vec<st
 }
 
 /// Renders an assistant message body (markdown-lite) into the line/color buffers.
-fn push_md(mut lines: Vec<str>, mut colors: Vec<bloom.Color>, body: str, fb: [u8], area_w: f32, bone: bloom.Color, dim: bloom.Color) {
+fn push_md(mut lines: Vec<str>, mut colors: Vec<bloom.Color>, body: str, fb: [u8], area_w: f32, th: Theme) {
+    let bone: bloom.Color = th.text.clone()
+    let dim: bloom.Color = th.dim.clone()
     lines.push("hermes:".clone())
     colors.push(dim.clone())
     let mds: Vec<MdLine> = md_lines(body.clone())
     let mi: u64 = 0u64
     while mi < mds.len() {
         let ml: MdLine = mds.get(mi) ?? MdLine { text: "".clone(), style: "text".clone() }
-        let cc: bloom.Color = md_color(ml.style.clone(), bone.clone(), dim.clone())
+        let cc: bloom.Color = md_color(ml.style.clone(), th.clone())
         let wrapped: Vec<str> = md_wrap(ml.clone(), fb.clone(), 13.0f32, area_w - 24.0f32)
         let k: u64 = 0u64
         while k < wrapped.len() {
@@ -423,11 +435,13 @@ fn push_md(mut lines: Vec<str>, mut colors: Vec<bloom.Color>, body: str, fb: [u8
     }
 }
 
-fn md_color(style: str, bone: bloom.Color, dim: bloom.Color) -> bloom.Color {
-    if style == "h1".clone() || style == "h2".clone() || style == "h3".clone() { bloom.col(255u8, 179u8, 71u8) }
-    else if style == "code".clone() { bloom.col(70u8, 242u8, 160u8) }
+fn md_color(style: str, th: Theme) -> bloom.Color {
+    let bone: bloom.Color = th.text.clone()
+    let dim: bloom.Color = th.dim.clone()
+    if style == "h1".clone() || style == "h2".clone() || style == "h3".clone() { th.h1.clone() }
+    else if style == "code".clone() { th.code.clone() }
     else if style == "quote".clone() { dim.clone() }
-    else if style == "bullet".clone() { bloom.col(180u8, 200u8, 220u8) }
+    else if style == "bullet".clone() { th.bullet.clone() }
     else { bone.clone() }
 }
 
@@ -442,7 +456,8 @@ fn clip_text(s: str, max: u64) -> str {
 
 /// Blits `sc` into the window (RGBA → BGRX → XImage → XPutImage → XFree).
 fn blit_scene(d: u64, w: u64, gc: u64, vis: u64, depth: u64, mut sc: bloom.Scene, ww: u64, hh: u64) needs { bhermes.X11 } {
-    let rgba: Vec<u8> = bloom.render(mut sc, bloom.col(10u8, 12u8, 15u8))
+    let th: Theme = theme_rig()
+    let rgba: Vec<u8> = bloom.render(mut sc, th.bg.clone())
     let n: u64 = rgba.len() / 4u64
     let bgrx = Vec.with_capacity_u8(n * 4u64)
     let i: u64 = 0u64
@@ -697,6 +712,11 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>, start_jobs: 
                         } else if cmd == "agent run".clone() {
                             st.run_mode = !st.run_mode
                             st.status = if st.run_mode { "run mode: on (Enter starts /v1/runs)".clone() } else { "run mode: off".clone() }
+                        } else if cmd == "theme".clone() {
+                            st.theme = next_theme_name(st.theme.clone())
+                            store_set_theme(mut st.store, st.theme.clone())
+                            let _ = store_save(st.store.clone())
+                            st.status = "theme · ${st.theme}".clone()
                         } else if cmd == "settings".clone() {
                             st.settings = true
                         } else if cmd == "quit".clone() {
