@@ -538,6 +538,7 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>, start_jobs: 
         }
     }
 
+    win_log(store_path.clone(), "start api=${base} model=${st.cur_model}".clone())
     let ev: [u8; 192] = [0u8; 192]
     let running: bool = true
     let dirty: bool = true
@@ -731,6 +732,7 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>, start_jobs: 
     }
     let _ = X11.XDestroyWindow(d, w)
     let _ = X11.XCloseDisplay(d)
+    win_log(store_path.clone(), "quit".clone())
     0u8
 }
 
@@ -879,4 +881,16 @@ fn chat_send_run(base: str, key: str, input: str, mut st: Chat, dp: u64, w: u64,
             }
         }
     }
+}
+
+/// Appends one line to `~/.local/share/bhermes/window.log` (same dir as the store).
+fn win_log(spath: str, msg: str) needs { std.sys.Fs, std.sys.Clock } {
+    let dir: str = std.path.parent(spath.clone()) ?? "".clone()
+    if dir.len() == 0u64 { return }
+    try { std.sys.Fs.make_dir_all(dir.clone())? } catch { _ => () }
+    let lp: str = "${dir}/window.log"
+    let old: str = try { std.sys.Fs.read_text(lp.clone())? } catch { _ => "".clone() }
+    let t: i64 = std.time.wall_ns() / 1000000000i64
+    let line: str = "${old}t=${t} ${msg}\n"
+    try { std.sys.Fs.write(lp.clone(), std.bytes.of_str(line.clone()))? } catch { _ => () }
 }

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Hermes (Blood)
+GenericName=AI Chat Client
+Comment=Hermes Agent chat client written in Blood (X11 + bloom rasterizer)
+Exec=bhermes window
+Icon=bhermes
+Terminal=false
+Categories=Network;Chat;
+Keywords=hermes;chat;ai;blood;
+StartupNotify=true

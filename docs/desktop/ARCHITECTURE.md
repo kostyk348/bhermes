@@ -76,7 +76,7 @@ Electron → Blood mapping:
 | **M5** | models picker (Ctrl+M, `/v1/models` → `parse_models`, chosen model kept in the store), command palette (Ctrl+K, 5 commands, filter), settings overlay | ✅ `smoke_palette.sh` + `docs/{models,model_picked,palette,settings}.png` |
 | **M6** | `/v1/runs` end-to-end: `runs.blood` + window run mode (palette `agent run`), coloured tool blocks (`●`/`✓`/`⚠`), APPROVAL dialog (o=once s=session a=always d=deny), streamed text | ✅ `smoke_run.sh` + `smoke_run_window.sh` (docs/approval.png, docs/run_blocks.png) |
 | **M7** | cron jobs view (`jobs.blood` parse_jobs/job_line, palette `jobs`, `window --jobs`, overlay) ✅; kanban/gateway views, plugin host, i18n ⏳ | 🚧 `smoke_jobs.sh` + docs/jobs.png |
-| **M8** | packaging: single binary, `.desktop`, icon, autostart, crash log | todo |
+| **M8** | packaging: `docs/icon.svg`+`icon.png` (bsvg icon), `packaging/bhermes.desktop` (validated), `scripts/install.sh` (bin+icon+desktop), `window.log` (start/quit lines), `--version` 0.5.0, release v0.5.0 | ✅ `smoke_install.sh` |
 
 ## 4. File ownership (one writer per file)
 

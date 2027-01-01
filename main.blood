@@ -337,7 +337,7 @@ pub fn main() -> u8 {
             return run_window(base.clone(), key.clone(), wmodel.clone(), fb, wjobs)
         }
         if cmd == "help".clone() || cmd == "--help".clone() || cmd == "-h".clone() { usage(); return 0u8 }
-        if cmd == "--version".clone() { out_line("bhermes 0.3.0"); return 0u8 }
+        if cmd == "--version".clone() { out_line("bhermes 0.5.0"); return 0u8 }
         usage()
         1u8
     }

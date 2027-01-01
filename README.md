@@ -154,6 +154,12 @@ orange input box with caret).
 - window: palette command `jobs` → overlay `JOBS ↑↓ · Esc`; `bhermes window --jobs` opens with the overlay;
 - tests `jobs_tests.blood` (5) → **62/62**; smoke `scripts/smoke_jobs.sh` → `docs/jobs.png`.
 
+## Install / packaging (v0.5.0)
+
+- `sh scripts/install.sh` installs the binary to `~/.local/bin/bhermes`, the icon (bsvg `bmail` glyph, `docs/icon.svg` + `icon.png` 256px) to `~/.local/share/icons/hicolor/scalable/apps/bhermes.svg`, and `packaging/bhermes.desktop` to `~/.local/share/applications/bhermes.desktop` (`Exec=<bin>/bhermes window`, validated by `desktop-file-validate`);
+- the window appends `start api=… model=…` / `quit` lines to `~/.local/share/bhermes/window.log`;
+- `bhermes --version` -> `bhermes 0.5.0`; smoke: `scripts/smoke_install.sh` -> `SMOKE_INSTALL OK`.
+
 **Boundaries (v0.3.0):** single blocking request (the window freezes while the API answers — no worker
 thread yet), no scroll wheel, no text selection/clipboard, no IME, no resize handling, fixed 900×560,
 one font (DejaVuSans), no tool-approval UI (`/v1/runs` not used yet).

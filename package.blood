@@ -1,6 +1,6 @@
 Package {
     name: "bhermes"
-    version: "0.4.0"
+    version: "0.5.0"
     toolchain: "0.0.28"
     entry: "bhermes.main"
     ffi: Ffi {
