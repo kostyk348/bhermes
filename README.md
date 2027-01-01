@@ -148,6 +148,12 @@ orange input box with caret).
 - tests: `runs_tests.blood` (5) → **57/57**; smoke `scripts/smoke_run.sh` → `SMOKE_RUN OK` (tool.started, tool.completed, approval.request→once, 2 deltas, run.completed; wire shows POST `/v1/runs` and `/v1/runs/r1/approval` with `"choice":"once"`).
 - window UI for run blocks/approval dialog is the next slice.
 
+## Desktop shell v0.4.5 — cron jobs view (M7-A)
+
+- `jobs.blood`: `parse_jobs` (GET `/api/jobs`, level-1 array objects), `job_line` = `name · schedule_display · next … [paused]`, `job_lines`;
+- window: palette command `jobs` → overlay `JOBS ↑↓ · Esc`; `bhermes window --jobs` opens with the overlay;
+- tests `jobs_tests.blood` (5) → **62/62**; smoke `scripts/smoke_jobs.sh` → `docs/jobs.png`.
+
 **Boundaries (v0.3.0):** single blocking request (the window freezes while the API answers — no worker
 thread yet), no scroll wheel, no text selection/clipboard, no IME, no resize handling, fixed 900×560,
 one font (DejaVuSans), no tool-approval UI (`/v1/runs` not used yet).

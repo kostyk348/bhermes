@@ -1,0 +1,42 @@
+// jobs_tests.blood — unit tests for /api/jobs parsing.
+namespace bhermes
+
+test "parse_jobs reads id, name, schedule_display, next_run_at, state" {
+    let j: str = "{\"jobs\":[{\"id\":\"abc\",\"name\":\"daily-digest\",\"schedule\":\"0 9 * * *\",\"schedule_display\":\"every day at 9am\",\"next_run_at\":\"2026-12-14T09:00:00+03:00\",\"state\":\"paused\"}]}"
+    let jobs: Vec<Job> = parse_jobs(j.clone())
+    assert jobs.len() == 1u64
+    let jb: Job = jobs.get(0u64) ?? Job { id: "".clone(), name: "".clone(), schedule: "".clone(), next_run: "".clone(), state: "".clone() }
+    assert jb.id == "abc"
+    assert jb.name == "daily-digest"
+    assert jb.schedule == "every day at 9am"
+    assert jb.next_run == "2026-12-14T09:00:00+03:00"
+    assert jb.state == "paused"
+}
+
+test "parse_jobs keeps nested objects inside the job and reads several jobs" {
+    let j: str = "{\"jobs\":[{\"id\":\"a\",\"name\":\"one\",\"origin\":{\"platform\":\"cli\",\"chat_id\":\"x\"},\"schedule_display\":\"every 1h\"},{\"id\":\"b\",\"name\":\"two\",\"schedule\":\"0 0 * * *\"}]}"
+    let jobs: Vec<Job> = parse_jobs(j.clone())
+    assert jobs.len() == 2u64
+    assert (jobs.get(1u64) ?? Job { id: "".clone(), name: "".clone(), schedule: "".clone(), next_run: "".clone(), state: "".clone() }).schedule == "0 0 * * *"
+    assert (jobs.get(0u64) ?? Job { id: "".clone(), name: "".clone(), schedule: "".clone(), next_run: "".clone(), state: "".clone() }).schedule == "every 1h"
+}
+
+test "parse_jobs tolerates empty list and garbage" {
+    assert parse_jobs("{\"jobs\":[]}".clone()).len() == 0u64
+    assert parse_jobs("not json".clone()).len() == 0u64
+    assert parse_jobs("{\"ok\":true}".clone()).len() == 0u64
+}
+
+test "job_line formats name, schedule, next run and paused marker" {
+    let a: Job = Job { id: "1".clone(), name: "digest".clone(), schedule: "every day at 9am".clone(), next_run: "2026-12-14T09:00:00+03:00".clone(), state: "paused".clone() }
+    assert job_line(a) == "digest · every day at 9am · next 2026-12-14T09:00:00+03:00  [paused]"
+    let b: Job = Job { id: "2".clone(), name: "only-name".clone(), schedule: "".clone(), next_run: "".clone(), state: "active".clone() }
+    assert job_line(b) == "only-name"
+}
+
+test "job_lines builds one line per job" {
+    let jobs: Vec<Job> = [Job { id: "1".clone(), name: "a".clone(), schedule: "".clone(), next_run: "".clone(), state: "".clone() }, Job { id: "2".clone(), name: "b".clone(), schedule: "".clone(), next_run: "".clone(), state: "".clone() }]
+    let ls: Vec<str> = job_lines(jobs)
+    assert ls.len() == 2u64
+    assert (ls.get(1u64) ?? "") == "b"
+}

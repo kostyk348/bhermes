@@ -75,7 +75,7 @@ Electron → Blood mapping:
 | **M4** | session store (`sessions.blood`: load/save, last session, pin toggle, api create/delete/rename, 8 tests) — wired: last session restored on start, ★ pinned | ✅ |
 | **M5** | models picker (Ctrl+M, `/v1/models` → `parse_models`, chosen model kept in the store), command palette (Ctrl+K, 5 commands, filter), settings overlay | ✅ `smoke_palette.sh` + `docs/{models,model_picked,palette,settings}.png` |
 | **M6** | `/v1/runs` end-to-end: `runs.blood` + window run mode (palette `agent run`), coloured tool blocks (`●`/`✓`/`⚠`), APPROVAL dialog (o=once s=session a=always d=deny), streamed text | ✅ `smoke_run.sh` + `smoke_run_window.sh` (docs/approval.png, docs/run_blocks.png) |
-| **M7** | bgrammar: cron/kanban/gateway views, plugin host, i18n | todo |
+| **M7** | cron jobs view (`jobs.blood` parse_jobs/job_line, palette `jobs`, `window --jobs`, overlay) ✅; kanban/gateway views, plugin host, i18n ⏳ | 🚧 `smoke_jobs.sh` + docs/jobs.png |
 | **M8** | packaging: single binary, `.desktop`, icon, autostart, crash log | todo |
 
 ## 4. File ownership (one writer per file)

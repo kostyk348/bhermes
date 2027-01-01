@@ -71,11 +71,14 @@ pub struct Chat {
     blocks: Vec<str>
     approval: bool
     appr_cmd: str
+    jobs: Vec<str>
+    show_jobs: bool
+    jobs_sel: u64
 }
 
 fn chat_new(store_path: str) -> Chat needs { std.sys.Fs } {
     let st0: Store = store_load(store_path)
-    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64, store: st0, live: "".clone(), models: [], cur_model: "".clone(), show_models: false, model_sel: 0u64, palette: false, pal_query: "".clone(), pal_sel: 0u64, settings: false, api_base: "".clone(), run_mode: false, blocks: [], approval: false, appr_cmd: "".clone() }
+    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64, store: st0, live: "".clone(), models: [], cur_model: "".clone(), show_models: false, model_sel: 0u64, palette: false, pal_query: "".clone(), pal_sel: 0u64, settings: false, api_base: "".clone(), run_mode: false, blocks: [], approval: false, appr_cmd: "".clone(), jobs: [], show_jobs: false, jobs_sel: 0u64 }
 }
 
 
@@ -286,6 +289,9 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
     if st.show_models {
         draw_overlay(mut s, fb.clone(), "MODELS  ↑↓ · Enter · Esc".clone(), st.models.clone(), st.model_sel, st.cur_model.clone(), bone.clone(), dim.clone())
     }
+    if st.show_jobs {
+        draw_overlay(mut s, fb.clone(), "JOBS  ↑↓ · Esc".clone(), st.jobs.clone(), st.jobs_sel, "".clone(), bone.clone(), dim.clone())
+    }
     if st.palette {
         let q: str = if st.pal_query.len() > 0u64 { "> ${st.pal_query}" } else { "type to filter".clone() }
         draw_overlay(mut s, fb.clone(), "COMMANDS  ${q}".clone(), palette_cmds(st.pal_query.clone()), st.pal_sel, "".clone(), bone.clone(), dim.clone())
@@ -359,7 +365,7 @@ fn draw_settings(mut s: bloom.Scene, fb: [u8], st: Chat, bone: bloom.Color, dim:
 
 /// Commands shown in the Ctrl+K palette, filtered by substring `q`.
 fn palette_cmds(q: str) -> Vec<str> {
-    let all: Vec<str> = ["new chat".clone(), "models".clone(), "agent run".clone(), "reload sessions".clone(), "settings".clone(), "quit".clone()]
+    let all: Vec<str> = ["new chat".clone(), "models".clone(), "jobs".clone(), "agent run".clone(), "reload sessions".clone(), "settings".clone(), "quit".clone()]
     if q.len() == 0u64 { return all }
     let out: Vec<str> = []
     let i: u64 = 0u64
@@ -475,7 +481,7 @@ fn open_session(mut st: Chat, base: str, key: str, idx: u64) needs { http.Client
 }
 
 /// Interactive desktop window: Esc or window close ends it. Returns 0.
-pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>) -> u8 needs { std.sys.Stdio, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, http.Client, bhermes.X11 } {
+pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>, start_jobs: bool) -> u8 needs { std.sys.Stdio, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, http.Client, bhermes.X11 } {
     let d: u64 = X11.XOpenDisplay(.None)
     if d == 0u64 {
         std.sys.Stdio.eprintln("bhermes window: cannot open X display (set DISPLAY)")
@@ -520,6 +526,17 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>) -> u8 needs 
     }
     let stored_m: str = store_model(st.store.clone())
     st.cur_model = pick_model(stored_m, st.models.clone(), model.clone())
+    if start_jobs {
+        match do_get("${base}/api/jobs", key.clone()) {
+            .Ok(body) => {
+                st.jobs = job_lines(parse_jobs(body.clone()))
+                st.jobs_sel = 0u64
+                st.show_jobs = true
+                st.status = "jobs: ${st.jobs.len()}".clone()
+            }
+            .Err(e) => { st.status = "jobs unavailable: ${e}".clone() }
+        }
+    }
 
     let ev: [u8; 192] = [0u8; 192]
     let running: bool = true
@@ -537,7 +554,12 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>) -> u8 needs 
             if ty == 2u8 {
                 let ks: u64 = X11.XLookupKeysym(ev, 0i32)
                 let ctrl: bool = (rd_i32(ev, 72u64) & 4i32) != 0i32
-                if st.show_models {
+                if st.show_jobs {
+                    if ks == 65307u64 || ks == 65293u64 { st.show_jobs = false }
+                    else if ks == 65362u64 && st.jobs_sel > 0u64 { st.jobs_sel -= 1u64 }
+                    else if ks == 65364u64 && st.jobs_sel + 1u64 < st.jobs.len() { st.jobs_sel += 1u64 }
+                    dirty = true
+                } else if st.show_models {
                     if ks == 65307u64 { st.show_models = false }
                     else if ks == 65362u64 && st.model_sel > 0u64 { st.model_sel -= 1u64 }
                     else if ks == 65364u64 && st.model_sel + 1u64 < st.models.len() { st.model_sel += 1u64 }
@@ -581,6 +603,16 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>) -> u8 needs 
                                     st.status = "sessions: ${st.sessions.len()}".clone()
                                 }
                                 .Err(e) => { st.status = "sessions unavailable: ${e}".clone() }
+                            }
+                        } else if cmd == "jobs".clone() {
+                            match do_get("${base}/api/jobs", key.clone()) {
+                                .Ok(body) => {
+                                    st.jobs = job_lines(parse_jobs(body.clone()))
+                                    st.jobs_sel = 0u64
+                                    st.show_jobs = true
+                                    st.status = "jobs: ${st.jobs.len()}".clone()
+                                }
+                                .Err(e) => { st.status = "jobs unavailable: ${e}".clone() }
                             }
                         } else if cmd == "agent run".clone() {
                             st.run_mode = !st.run_mode

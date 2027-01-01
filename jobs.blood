@@ -1,0 +1,89 @@
+// jobs.blood — cron jobs view: GET /api/jobs → {"jobs":[{id,name,schedule_display,next_run_at,state,…}]}.
+namespace bhermes
+
+pub struct Job {
+    id: str
+    name: str
+    schedule: str
+    next_run: str
+    state: str
+}
+
+/// Collects the level-1 objects of the JSON array that follows `"key":` (nested objects stay inside).
+fn array_objects_after(json: str, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let needle: str = "\"${key}\""
+    let pos: i64 = find_sub(json.clone(), needle.clone(), 0u64)
+    if pos < 0i64 { return out }
+    let b: [u8] = json.clone()
+    let i: u64 = pos.to_u64() + needle.len()
+    let started: bool = false
+    while i < b.len() && !started {
+        if b[i] == 91u8 { started = true }
+        if b[i] == 125u8 { return out }
+        i += 1u64
+    }
+    if !started { return out }
+    let depth: u64 = 0u64
+    let start: u64 = 0u64
+    while i < b.len() {
+        let c: u8 = b[i]
+        if c == 123u8 {
+            if depth == 0u64 { start = i }
+            depth += 1u64
+        } else if c == 125u8 {
+            if depth > 0u64 { depth -= 1u64 }
+            if depth == 0u64 {
+                let obj: Vec<u8> = []
+                let k: u64 = start
+                while k <= i { obj.push(b[k]); k += 1u64 }
+                out.push(obj.to_str() ?? "")
+            }
+        } else if c == 93u8 && depth == 0u64 {
+            return out
+        }
+        i += 1u64
+    }
+    out
+}
+
+/// Parses a GET /api/jobs body into jobs.
+pub fn parse_jobs(json: str) -> Vec<Job> {
+    let out: Vec<Job> = []
+    let objs: Vec<str> = array_objects_after(json.clone(), "jobs".clone())
+    let i: u64 = 0u64
+    while i < objs.len() {
+        let o: str = objs.get(i) ?? ""
+        let id: str = extract_str(o.clone(), "id".clone())
+        let name: str = extract_str(o.clone(), "name".clone())
+        let sd: str = extract_str(o.clone(), "schedule_display".clone())
+        let sch: str = extract_str(o.clone(), "schedule".clone())
+        let next: str = extract_str(o.clone(), "next_run_at".clone())
+        let stt: str = extract_str(o.clone(), "state".clone())
+        if id.len() > 0u64 || name.len() > 0u64 {
+            out.push(Job { id: id, name: if name.len() > 0u64 { name } else { id.clone() }, schedule: if sd.len() > 0u64 { sd } else { sch }, next_run: next, state: stt })
+        }
+        i += 1u64
+    }
+    out
+}
+
+/// One line per job for the jobs overlay: `name · schedule · next …` (+ `[paused]`).
+pub fn job_line(j: Job) -> str {
+    let s0: str = if j.schedule.len() > 0u64 { " · ${j.schedule}" } else { "".clone() }
+    let s1: str = if j.next_run.len() > 0u64 { " · next ${j.next_run}" } else { "".clone() }
+    let s2: str = if j.state == "paused".clone() { "  [paused]" } else { "".clone() }
+    "${j.name}${s0}${s1}${s2}"
+}
+
+/// Lines of an overlay list of jobs.
+pub fn job_lines(jobs: Vec<Job>) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0u64
+    while i < jobs.len() {
+        let j: Job = jobs.get(i) ?? Job { id: "".clone(), name: "".clone(), schedule: "".clone(), next_run: "".clone(), state: "".clone() }
+        out.push(job_line(j))
+        i += 1u64
+    }
+    out
+}

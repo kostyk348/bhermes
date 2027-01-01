@@ -319,9 +319,11 @@ pub fn main() -> u8 {
         }
         if cmd == "window".clone() {
             let wmodel: str = "hermes".clone()
+            let wjobs: bool = false
             let wi: u64 = 1u64
             while wi < args.len() {
                 let wa: str = args.get(wi) ?? ""
+                if wa == "--jobs".clone() { wjobs = true; wi += 1u64; continue }
                 if wa == "--model".clone() && wi + 1u64 < args.len() { wmodel = args.get(wi + 1u64) ?? wmodel; wi += 2u64; continue }
                 wi += 1u64
             }
@@ -332,7 +334,7 @@ pub fn main() -> u8 {
                 _ => Vec.with_capacity_u8(0u64)
             }
             if fb.len() == 0u64 { std.sys.Stdio.eprintln("bhermes window: cannot read ${fpath}"); return 1u8 }
-            return run_window(base.clone(), key.clone(), wmodel.clone(), fb)
+            return run_window(base.clone(), key.clone(), wmodel.clone(), fb, wjobs)
         }
         if cmd == "help".clone() || cmd == "--help".clone() || cmd == "-h".clone() { usage(); return 0u8 }
         if cmd == "--version".clone() { out_line("bhermes 0.3.0"); return 0u8 }
