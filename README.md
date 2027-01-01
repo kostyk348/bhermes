@@ -168,6 +168,12 @@ orange input box with caret).
 - smoke `scripts/smoke_sessions_ui.sh` → `SMOKE_SESSIONS_UI OK` (POST `/api/sessions` with `"title":"My new"`, PATCH `s1` with `"title":"Renamed"`, DELETE `s1`), screenshots `docs/session_prompt.png`, `docs/session_mgmt.png`;
 - regression: 62/62 tests + smoke_window, smoke_sessions, smoke_stream, smoke_palette, smoke_run, smoke_run_window all OK.
 
+## Desktop shell v0.5.2 — resizable window
+
+- `XSelectInput` now includes `StructureNotifyMask` (131072): `ConfigureNotify` (type 22, width at offset 56, height at 60) sets `Chat.w/h`, the frame is rebuilt at `bloom.scene(st.w, st.h)` and blitted with the new image size; `Expose` (type 12) forces a redraw after the server clears the resized window;
+- layout is fluid: sidebar is fixed 230 px, the message area fills `w`, the status line sits `by-28` and the input box `by = h-64`; visible rows are computed from the height;
+- smoke `scripts/smoke_resize.sh` → `SMOKE_RESIZE OK` (`docs/resized.png` 1280x820, interface fills the window, input at the bottom).
+
 **Boundaries (v0.3.0):** single blocking request (the window freezes while the API answers — no worker
 thread yet), no scroll wheel, no text selection/clipboard, no IME, no resize handling, fixed 900×560,
 one font (DejaVuSans), no tool-approval UI (`/v1/runs` not used yet).

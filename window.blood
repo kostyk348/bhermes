@@ -78,11 +78,13 @@ pub struct Chat {
     prompt_mode: str
     prompt_title: str
     prompt_text: str
+    w: u64
+    h: u64
 }
 
 fn chat_new(store_path: str) -> Chat needs { std.sys.Fs } {
     let st0: Store = store_load(store_path)
-    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64, store: st0, live: "".clone(), models: [], cur_model: "".clone(), show_models: false, model_sel: 0u64, palette: false, pal_query: "".clone(), pal_sel: 0u64, settings: false, api_base: "".clone(), run_mode: false, blocks: [], approval: false, appr_cmd: "".clone(), jobs: [], show_jobs: false, jobs_sel: 0u64, prompt: false, prompt_mode: "".clone(), prompt_title: "".clone(), prompt_text: "".clone() }
+    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64, store: st0, live: "".clone(), models: [], cur_model: "".clone(), show_models: false, model_sel: 0u64, palette: false, pal_query: "".clone(), pal_sel: 0u64, settings: false, api_base: "".clone(), run_mode: false, blocks: [], approval: false, appr_cmd: "".clone(), jobs: [], show_jobs: false, jobs_sel: 0u64, prompt: false, prompt_mode: "".clone(), prompt_title: "".clone(), prompt_text: "".clone(), w: WIN_W, h: WIN_H }
 }
 
 
@@ -193,18 +195,18 @@ fn wrap_lines(fbytes: [u8], size: f32, max_w: f32, txt: str) -> Vec<str> {
 /// Builds the frame for the current state.
 pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
     let fb: [u8] = fbytes.view_of()
-    let s: bloom.Scene = bloom.scene(WIN_W, WIN_H)
+    let s: bloom.Scene = bloom.scene(st.w, st.h)
     let bone: bloom.Color = bloom.col(226u8, 221u8, 210u8)
     let dim: bloom.Color = bloom.col(140u8, 152u8, 164u8)
-    bloom.rrect(mut s, 0.0f32, 0.0f32, WIN_W.to_f32(), WIN_H.to_f32(), 0.0f32, bloom.col(10u8, 12u8, 15u8))
-    bloom.rrect(mut s, 0.0f32, 0.0f32, WIN_W.to_f32(), 44.0f32, 0.0f32, bloom.col(16u8, 21u8, 27u8))
-    bloom.rect(mut s, 0.0f32, 43.0f32, WIN_W.to_f32(), 1.0f32, bloom.col(34u8, 44u8, 54u8))
+    bloom.rrect(mut s, 0.0f32, 0.0f32, st.w.to_f32(), st.h.to_f32(), 0.0f32, bloom.col(10u8, 12u8, 15u8))
+    bloom.rrect(mut s, 0.0f32, 0.0f32, st.w.to_f32(), 44.0f32, 0.0f32, bloom.col(16u8, 21u8, 27u8))
+    bloom.rect(mut s, 0.0f32, 43.0f32, st.w.to_f32(), 1.0f32, bloom.col(34u8, 44u8, 54u8))
     let _ = bloom.draw_text_top(mut s, fb.clone(), 18.0f32, 12.0f32, 15.0f32, "bhermes · Hermes".clone(), bone.clone())
     let _ = bloom.draw_text_top(mut s, fb.clone(), 880.0f32, 14.0f32, 12.0f32, "${st.roles.len()} messages".clone(), dim.clone())
 
     // sidebar
-    bloom.rect(mut s, 0.0f32, 44.0f32, SIDEBAR_W, WIN_H.to_f32() - 44.0f32, bloom.col(13u8, 17u8, 22u8))
-    bloom.rect(mut s, SIDEBAR_W - 1.0f32, 44.0f32, 1.0f32, WIN_H.to_f32() - 44.0f32, bloom.col(30u8, 40u8, 50u8))
+    bloom.rect(mut s, 0.0f32, 44.0f32, SIDEBAR_W, st.h.to_f32() - 44.0f32, bloom.col(13u8, 17u8, 22u8))
+    bloom.rect(mut s, SIDEBAR_W - 1.0f32, 44.0f32, 1.0f32, st.h.to_f32() - 44.0f32, bloom.col(30u8, 40u8, 50u8))
     let _ = bloom.draw_text_top(mut s, fb.clone(), 14.0f32, 54.0f32, 11.0f32, "SESSIONS".clone(), dim.clone())
     let pins: Vec<str> = st.store.pinned.clone()
     let si: u64 = 0u64
@@ -226,7 +228,7 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
 
     // messages
     let area_x: f32 = SIDEBAR_W + 14.0f32
-    let area_w: f32 = WIN_W.to_f32() - SIDEBAR_W - 40.0f32
+    let area_w: f32 = st.w.to_f32() - SIDEBAR_W - 40.0f32
     let area_top: f32 = 60.0f32
     let lines: Vec<str> = []
     let colors: Vec<bloom.Color> = []
@@ -263,7 +265,7 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
         colors.push(dim.clone())
     }
     let row_h: f32 = 20.0f32
-    let max_rows: u64 = 21u64
+    let max_rows: u64 = ((st.h.to_f32() - 74.0f32 - area_top) / 20.0f32).to_u64()
     let total: u64 = lines.len()
     let base_first: u64 = if total > max_rows { total - max_rows } else { 0u64 }
     let first: u64 = if base_first > st.scroll { base_first - st.scroll } else { 0u64 }
@@ -274,13 +276,13 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
         r += 1u64
     }
     if st.scroll > 0u64 {
-        let _ = bloom.draw_text_top(mut s, fb.clone(), WIN_W.to_f32() - 90.0f32, 48.0f32, 10.0f32, "↑${st.scroll}".clone(), dim.clone())
+        let _ = bloom.draw_text_top(mut s, fb.clone(), st.w.to_f32() - 90.0f32, 48.0f32, 10.0f32, "↑${st.scroll}".clone(), dim.clone())
     }
 
     // input box
-    let by: f32 = 536.0f32
+    let by: f32 = st.h.to_f32() - 64.0f32
     let bx: f32 = SIDEBAR_W + 14.0f32
-    let bw: f32 = WIN_W.to_f32() - bx - 20.0f32
+    let bw: f32 = st.w.to_f32() - bx - 20.0f32
     bloom.rrect(mut s, bx, by, bw, 40.0f32, 6.0f32, bloom.col(12u8, 17u8, 22u8))
     bloom.rstroke(mut s, bx, by, bw, 40.0f32, 6.0f32, 1.5f32, if st.focus_sidebar { bloom.col(79u8, 127u8, 122u8) } else { bloom.col(255u8, 138u8, 31u8) })
     let tw: f32 = bloom.text_width(fb.clone(), 14.0f32, st.input.clone())
@@ -289,7 +291,7 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
     let _ = bloom.draw_text_top(mut s, fb.clone(), bx + 10.0f32 - shift, by + 10.0f32, 14.0f32, st.input.clone(), bone.clone())
     bloom.rect(mut s, bx + 10.0f32 - shift + tw + 1.0f32, by + 10.0f32, 1.5f32, 20.0f32, bloom.col(255u8, 138u8, 31u8))
     bloom.pop_clip(mut s)
-    let _ = bloom.draw_text_top(mut s, fb.clone(), bx, 508.0f32, 11.0f32, st.status.clone(), dim.clone())
+    let _ = bloom.draw_text_top(mut s, fb.clone(), bx, by - 28.0f32, 11.0f32, st.status.clone(), dim.clone())
     if st.prompt {
         draw_overlay(mut s, fb.clone(), st.prompt_title.clone(), ["${st.prompt_text}_".clone()], 0u64, "".clone(), bone.clone(), dim.clone())
     }
@@ -439,7 +441,7 @@ fn clip_text(s: str, max: u64) -> str {
 }
 
 /// Blits `sc` into the window (RGBA → BGRX → XImage → XPutImage → XFree).
-fn blit_scene(d: u64, w: u64, gc: u64, vis: u64, depth: u64, mut sc: bloom.Scene) needs { bhermes.X11 } {
+fn blit_scene(d: u64, w: u64, gc: u64, vis: u64, depth: u64, mut sc: bloom.Scene, ww: u64, hh: u64) needs { bhermes.X11 } {
     let rgba: Vec<u8> = bloom.render(mut sc, bloom.col(10u8, 12u8, 15u8))
     let n: u64 = rgba.len() / 4u64
     let bgrx = Vec.with_capacity_u8(n * 4u64)
@@ -452,8 +454,8 @@ fn blit_scene(d: u64, w: u64, gc: u64, vis: u64, depth: u64, mut sc: bloom.Scene
         bgrx.push(0u8)
         i += 1u64
     }
-    let img: u64 = X11.XCreateImage(d, vis, depth.to_u32(), 2i32, 0i32, bgrx.view_of(), WIN_W.to_u32(), WIN_H.to_u32(), 32i32, 0i32)
-    let _ = X11.XPutImage(d, w, gc, img, 0i32, 0i32, 0i32, 0i32, WIN_W.to_u32(), WIN_H.to_u32())
+    let img: u64 = X11.XCreateImage(d, vis, depth.to_u32(), 2i32, 0i32, bgrx.view_of(), ww.to_u32(), hh.to_u32(), 32i32, 0i32)
+    let _ = X11.XPutImage(d, w, gc, img, 0i32, 0i32, 0i32, 0i32, ww.to_u32(), hh.to_u32())
     let _ = X11.XFree(img)
     let _ = X11.XFlush(d)
 }
@@ -498,7 +500,7 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>, start_jobs: 
     let root: u64 = X11.XRootWindow(d, scr)
     let w: u64 = X11.XCreateSimpleWindow(d, root, 60i32, 60i32, WIN_W.to_u32(), WIN_H.to_u32(), 0u32, 0u64, 0u64)
     let _ = X11.XStoreName(d, w, c"bhermes")
-    let _ = X11.XSelectInput(d, w, 1i64 | 2i64 | 32768i64 | 4i64)
+    let _ = X11.XSelectInput(d, w, 1i64 | 2i64 | 131072i64 | 32768i64 | 4i64)
     let _ = X11.XMapWindow(d, w)
     let _ = X11.XFlush(d)
     let gc: u64 = X11.XCreateGC(d, w, 0u64, 0u64)
@@ -551,7 +553,7 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>, start_jobs: 
     let dirty: bool = true
     while running {
         if dirty {
-            blit_scene(d, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()))
+            blit_scene(d, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()), st.w, st.h)
             dirty = false
         }
         let pending: i32 = X11.XPending(d)
@@ -746,7 +748,7 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>, start_jobs: 
                         st.scroll = 0u64
                         st.status = "streaming…".clone()
                         st.live = "".clone()
-                        blit_scene(d, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()))
+                        blit_scene(d, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()), st.w, st.h)
                         if st.run_mode {
                             chat_send_run(base.clone(), key.clone(), t.clone(), mut st, d, w, gc, vis, depth, fbytes.clone())
                         } else {
@@ -800,7 +802,16 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>, start_jobs: 
                     }
                 }
             }
-            if ty == 17u8 { dirty = true }
+            if ty == 22u8 {
+                let nw: i32 = rd_i32(ev, 56u64)
+                let nh: i32 = rd_i32(ev, 60u64)
+                if nw > 400i32 && nh > 300i32 {
+                    st.w = nw.to_u64()
+                    st.h = nh.to_u64()
+                    dirty = true
+                }
+            }
+            if ty == 12u8 { dirty = true }
             if ty == 33u8 { running = false }
             n_ev -= 1i32
         }
@@ -850,7 +861,7 @@ fn chat_send_stream(base: str, key: str, body: str, mut st: Chat, dp: u64, w: u6
                 if got {
                     let dlt: str = stream_take_delta(mut s)
                     st.live = "${st.live}${dlt}"
-                    blit_scene(dp, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()))
+                    blit_scene(dp, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()), st.w, st.h)
                 }
                 if stream_done(mut s) { live = false }
             }
@@ -902,7 +913,7 @@ fn chat_send_run(base: str, key: str, input: str, mut st: Chat, dp: u64, w: u64,
     st.blocks = []
     st.live = "".clone()
     st.status = "starting run…".clone()
-    blit_scene(dp, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()))
+    blit_scene(dp, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()), st.w, st.h)
     let rid: str = match run_start(base.clone(), key.clone(), input.clone(), st.session_id.clone()) {
         .Ok(r) => r
         .Err(e) => {
@@ -911,7 +922,7 @@ fn chat_send_run(base: str, key: str, input: str, mut st: Chat, dp: u64, w: u64,
         }
     }
     st.status = "run ${rid}".clone()
-    blit_scene(dp, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()))
+    blit_scene(dp, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()), st.w, st.h)
     match stream_open_get("${base}/v1/runs/${rid}/events", key.clone()) {
         .Err(e) => { st.status = "events failed: ${e}".clone() }
         .Ok(s0) => {
@@ -930,7 +941,7 @@ fn chat_send_run(base: str, key: str, input: str, mut st: Chat, dp: u64, w: u64,
                         st.blocks.push(run_event_line(data.clone()))
                         st.appr_cmd = run_approval_command(data.clone())
                         st.approval = true
-                        blit_scene(dp, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()))
+                        blit_scene(dp, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()), st.w, st.h)
                         let choice: str = approval_wait(mut st, dp, w, gc, vis, depth, fbytes.clone())
                         let ok: bool = run_approve(base.clone(), key.clone(), rid.clone(), choice.clone(), run_request_id(data.clone()))
                         st.approval = false
@@ -942,7 +953,7 @@ fn chat_send_run(base: str, key: str, input: str, mut st: Chat, dp: u64, w: u64,
                     if run_event_terminal(data.clone()) { done = true }
                     j += 1u64
                 }
-                blit_scene(dp, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()))
+                blit_scene(dp, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()), st.w, st.h)
                 if stream_done(mut s) { done = true }
                 if stream_failed(mut s) { done = true }
             }
