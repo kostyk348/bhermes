@@ -15,7 +15,7 @@ test "store_load returns defaults when the file is missing" {
 test "store_save and store_load round-trip last_session and pinned" {
     provide { std.sys.Host } {
         let p: str = "/tmp/bhermes-m4-rt-a91c/nested/prefs.json".clone()
-        let st0: Store = Store { path: p.clone(), last_session: "s-1".clone(), pinned: [] }
+        let st0: Store = Store { path: p.clone(), last_session: "s-1".clone(), pinned: [], model: "".clone() }
         assert store_toggle_pin(mut st0, "s-2".clone())
         assert store_toggle_pin(mut st0, "s-3".clone())
         assert store_save(st0)
@@ -55,7 +55,7 @@ test "store round-trips ids with quotes and backslashes" {
     provide { std.sys.Host } {
         let p: str = "/tmp/bhermes-m4-esc-a91c/store.json".clone()
         let id: str = "a\"b\\c".clone()
-        let st0: Store = Store { path: p.clone(), last_session: id.clone(), pinned: [] }
+        let st0: Store = Store { path: p.clone(), last_session: id.clone(), pinned: [], model: "".clone() }
         assert store_toggle_pin(mut st0, id.clone())
         assert store_save(st0)
         let st1: Store = store_load(p.clone())
@@ -66,7 +66,7 @@ test "store round-trips ids with quotes and backslashes" {
 }
 
 test "store_set_last overwrites the last session" {
-    let st: Store = Store { path: "/tmp/x.json".clone(), last_session: "".clone(), pinned: [] }
+    let st: Store = Store { path: "/tmp/x.json".clone(), last_session: "".clone(), pinned: [], model: "".clone() }
     assert store_last(st) == ""
     store_set_last(mut st, "s-1".clone())
     assert store_last(st) == "s-1"
@@ -75,7 +75,7 @@ test "store_set_last overwrites the last session" {
 }
 
 test "store_toggle_pin flips membership without duplicates" {
-    let st: Store = Store { path: "".clone(), last_session: "".clone(), pinned: [] }
+    let st: Store = Store { path: "".clone(), last_session: "".clone(), pinned: [], model: "".clone() }
     assert store_toggle_pin(mut st, "a".clone())
     assert store_is_pinned(st, "a".clone())
     assert !store_is_pinned(st, "b".clone())
@@ -88,10 +88,10 @@ test "store_toggle_pin flips membership without duplicates" {
 }
 
 test "store_json emits last_session and pinned array" {
-    let empty: Store = Store { path: "".clone(), last_session: "".clone(), pinned: [] }
-    assert store_json(empty) == "{\"last_session\":\"\",\"pinned\":[]}"
-    let st: Store = Store { path: "".clone(), last_session: "s-1".clone(), pinned: ["a".clone(), "b\"q".clone()] }
-    assert store_json(st) == "{\"last_session\":\"s-1\",\"pinned\":[\"a\",\"b\\\"q\"]}"
+    let empty: Store = Store { path: "".clone(), last_session: "".clone(), pinned: [], model: "".clone() }
+    assert store_json(empty) == "{\"last_session\":\"\",\"pinned\":[],\"model\":\"\"}"
+    let st: Store = Store { path: "".clone(), last_session: "s-1".clone(), pinned: ["a".clone(), "b\"q".clone()], model: "".clone() }
+    assert store_json(st) == "{\"last_session\":\"s-1\",\"pinned\":[\"a\",\"b\\\"q\"],\"model\":\"\"}"
 }
 
 test "session_title_body escapes quotes" {

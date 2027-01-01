@@ -73,7 +73,7 @@ Electron → Blood mapping:
 | **M2** | SSE streaming end-to-end: `sse.blood` (11 tests) + `stream.blood` (`stream_open` via `http.Client.open`, `stream_poll` via `Client.read_body`, live token rendering, JSON fallback) | ✅ `smoke_stream.sh` + `docs/stream_chat.png` |
 | **M3** | markdown-lite (`md.blood`: `md_lines`, `md_wrap`, 9 tests) — wired into `chat_frame` (headings amber, bullets, quote, code green) | ✅ |
 | **M4** | session store (`sessions.blood`: load/save, last session, pin toggle, api create/delete/rename, 8 tests) — wired: last session restored on start, ★ pinned | ✅ |
-| **M5** | models picker (`/v1/models`), settings view (profile, API url/key, theme), command palette (Ctrl+K) | todo |
+| **M5** | models picker (Ctrl+M, `/v1/models` → `parse_models`, chosen model kept in the store), command palette (Ctrl+K, 5 commands, filter), settings overlay | ✅ `smoke_palette.sh` + `docs/{models,model_picked,palette,settings}.png` |
 | **M6** | tool-call blocks + approvals (`/v1/runs` family), artifacts panel | todo |
 | **M7** | bgrammar: cron/kanban/gateway views, plugin host, i18n | todo |
 | **M8** | packaging: single binary, `.desktop`, icon, autostart, crash log | todo |

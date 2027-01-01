@@ -1,0 +1,78 @@
+// models.blood — parsing for GET /v1/models (OpenAI-style {"data":[{"id":"…"}]} or {"models":[…]}).
+namespace bhermes
+
+/// Extracts model ids from a /v1/models JSON body, in order, without duplicates.
+/// Accepts {"data":[{"id":"m"}]}, {"models":[{"id":"m"}]}, {"models":["m","n"]} and bare lists.
+pub fn parse_models(json: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let objs: Vec<str> = json_objects(json.clone())
+    let i: u64 = 0u64
+    while i < objs.len() {
+        let o: str = objs.get(i) ?? ""
+        let id: str = extract_str(o.clone(), "id".clone())
+        if id.len() > 0u64 && !vec_has(out.clone(), id.clone()) { out.push(id.clone()) }
+        let nm: str = extract_str(o.clone(), "name".clone())
+        if id.len() == 0u64 && nm.len() > 0u64 && !vec_has(out.clone(), nm.clone()) { out.push(nm.clone()) }
+        i += 1u64
+    }
+    // {"models":["a","b"]} — string arrays are not objects, scan quoted ids inside a "models" array
+    if out.len() == 0u64 {
+        let arr: Vec<str> = str_array_after(json.clone(), "models".clone())
+        let j: u64 = 0u64
+        while j < arr.len() {
+            let s: str = arr.get(j) ?? ""
+            if s.len() > 0u64 && !vec_has(out.clone(), s.clone()) { out.push(s.clone()) }
+            j += 1u64
+        }
+    }
+    out
+}
+
+fn vec_has(v: Vec<str>, x: str) -> bool {
+    let i: u64 = 0u64
+    let hit: bool = false
+    while i < v.len() && !hit {
+        if (v.get(i) ?? "") == x.clone() { hit = true }
+        i += 1u64
+    }
+    hit
+}
+
+/// Reads a JSON array of strings that follows `"key":` (`["a","b"]`).
+fn str_array_after(json: str, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let needle: str = "\"${key}\""
+    let pos: i64 = find_sub(json.clone(), needle.clone(), 0u64)
+    if pos < 0i64 { return out }
+    let b: [u8] = json.clone()
+    let mut_i: u64 = pos.to_u64() + needle.len()
+    let open: bool = false
+    while mut_i < b.len() && !open {
+        if b[mut_i] == 91u8 { open = true } else if b[mut_i] == 93u8 || b[mut_i] == 125u8 { return out }
+        mut_i += 1u64
+    }
+    if !open { return out }
+    let cur: Vec<u8> = []
+    let in_str: bool = false
+    while mut_i < b.len() {
+        let c: u8 = b[mut_i]
+        if in_str {
+            if c == 34u8 {
+                out.push(cur.to_str() ?? "")
+                cur.clear()
+                in_str = false
+            } else { cur.push(c) }
+        } else if c == 34u8 { in_str = true }
+        else if c == 93u8 { return out }
+        mut_i += 1u64
+    }
+    out
+}
+
+/// Picks the model to start with: stored setting, else the first served model, else `fallback`.
+pub fn pick_model(stored: str, models: Vec<str>, fallback: str) -> str {
+    if stored.len() > 0u64 { return stored.clone() }
+    let first: str = models.get(0u64) ?? ""
+    if first.len() > 0u64 { return first.clone() }
+    fallback.clone()
+}

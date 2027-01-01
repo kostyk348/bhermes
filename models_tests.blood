@@ -1,0 +1,45 @@
+// models_tests.blood — unit tests for /v1/models parsing and model picking.
+namespace bhermes
+
+test "parse_models reads OpenAI-style data[].id" {
+    let j: str = "{\"object\":\"list\",\"data\":[{\"id\":\"hermes-4\",\"object\":\"model\"},{\"id\":\"deepseek-v4.1-flash\",\"object\":\"model\"}]}"
+    let m: Vec<str> = parse_models(j.clone())
+    assert m.len() == 2u64
+    assert (m.get(0u64) ?? "") == "hermes-4"
+    assert (m.get(1u64) ?? "") == "deepseek-v4.1-flash"
+}
+
+test "parse_models reads models[].id and names" {
+    let j: str = "{\"models\":[{\"id\":\"a\"},{\"name\":\"b\"}]}"
+    let m: Vec<str> = parse_models(j.clone())
+    assert m.len() == 2u64
+    assert (m.get(0u64) ?? "") == "a"
+    assert (m.get(1u64) ?? "") == "b"
+}
+
+test "parse_models reads a models string array" {
+    let j: str = "{\"models\":[\"m1\",\"m2\",\"m1\"]}"
+    let m: Vec<str> = parse_models(j.clone())
+    assert m.len() == 2u64
+    assert (m.get(0u64) ?? "") == "m1"
+    assert (m.get(1u64) ?? "") == "m2"
+}
+
+test "parse_models dedupes ids and ignores unrelated objects" {
+    let j: str = "{\"data\":[{\"id\":\"x\"},{\"id\":\"x\"},{\"note\":\"hi\"}]}"
+    let m: Vec<str> = parse_models(j.clone())
+    assert m.len() == 1u64
+}
+
+test "parse_models on empty or garbage yields nothing" {
+    assert parse_models("".clone()).len() == 0u64
+    assert parse_models("not json".clone()).len() == 0u64
+    assert parse_models("{\"data\":[]}".clone()).len() == 0u64
+}
+
+test "pick_model prefers stored, then first served, then fallback" {
+    let ms: Vec<str> = ["m1".clone(), "m2".clone()]
+    assert pick_model("chosen".clone(), ms.clone(), "fb".clone()) == "chosen"
+    assert pick_model("".clone(), ms.clone(), "fb".clone()) == "m1"
+    assert pick_model("".clone(), [], "fb".clone()) == "fb"
+}

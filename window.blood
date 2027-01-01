@@ -58,11 +58,20 @@ pub struct Chat {
     hist_pos: i64
     store: Store
     live: str
+    models: Vec<str>
+    cur_model: str
+    show_models: bool
+    model_sel: u64
+    palette: bool
+    pal_query: str
+    pal_sel: u64
+    settings: bool
+    api_base: str
 }
 
 fn chat_new(store_path: str) -> Chat needs { std.sys.Fs } {
     let st0: Store = store_load(store_path)
-    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64, store: st0, live: "".clone() }
+    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64, store: st0, live: "".clone(), models: [], cur_model: "".clone(), show_models: false, model_sel: 0u64, palette: false, pal_query: "".clone(), pal_sel: 0u64, settings: false, api_base: "".clone() }
 }
 
 
@@ -262,7 +271,72 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
     bloom.rect(mut s, bx + 10.0f32 - shift + tw + 1.0f32, by + 10.0f32, 1.5f32, 20.0f32, bloom.col(255u8, 138u8, 31u8))
     bloom.pop_clip(mut s)
     let _ = bloom.draw_text_top(mut s, fb.clone(), bx, 508.0f32, 11.0f32, st.status.clone(), dim.clone())
+    if st.show_models {
+        draw_overlay(mut s, fb.clone(), "MODELS  ↑↓ · Enter · Esc".clone(), st.models.clone(), st.model_sel, st.cur_model.clone(), bone.clone(), dim.clone())
+    }
+    if st.palette {
+        let q: str = if st.pal_query.len() > 0u64 { "> ${st.pal_query}" } else { "type to filter".clone() }
+        draw_overlay(mut s, fb.clone(), "COMMANDS  ${q}".clone(), palette_cmds(st.pal_query.clone()), st.pal_sel, "".clone(), bone.clone(), dim.clone())
+    }
+    if st.settings {
+        draw_settings(mut s, fb.clone(), st.clone(), bone.clone(), dim.clone())
+    }
     s
+}
+
+/// Centered list overlay (model picker, command palette).
+fn draw_overlay(mut s: bloom.Scene, fb: [u8], title: str, items: Vec<str>, sel: u64, mark: str, bone: bloom.Color, dim: bloom.Color) {
+    let px: f32 = 300.0f32
+    let py: f32 = 110.0f32
+    let pw: f32 = 400.0f32
+    let ph: f32 = 340.0f32
+    bloom.rrect(mut s, px, py, pw, ph, 8.0f32, bloom.col(18u8, 24u8, 31u8))
+    bloom.rstroke(mut s, px, py, pw, ph, 8.0f32, 1.5f32, bloom.col(79u8, 127u8, 122u8))
+    let _ = bloom.draw_text_top(mut s, fb.clone(), px + 14.0f32, py + 10.0f32, 11.0f32, title.clone(), dim.clone())
+    let i: u64 = 0u64
+    while i < items.len() && i < 14u64 {
+        let it: str = items.get(i) ?? ""
+        let y: f32 = py + 34.0f32 + i.to_f32() * 20.0f32
+        if i == sel {
+            bloom.rrect(mut s, px + 8.0f32, y - 2.0f32, pw - 16.0f32, 19.0f32, 4.0f32, bloom.col(36u8, 52u8, 66u8))
+        }
+        let label: str = if mark.len() > 0u64 && it == mark.clone() { "● ${it}" } else { "  ${it}" }
+        let _ = bloom.draw_text_top(mut s, fb.clone(), px + 16.0f32, y, 12.0f32, label.clone(), if i == sel { bloom.col(240u8, 236u8, 228u8) } else { bloom.col(180u8, 190u8, 200u8) })
+        i += 1u64
+    }
+    if items.len() == 0u64 {
+        let _ = bloom.draw_text_top(mut s, fb.clone(), px + 16.0f32, py + 36.0f32, 12.0f32, "(no matches)".clone(), dim.clone())
+    }
+}
+
+/// Read-only settings overlay.
+fn draw_settings(mut s: bloom.Scene, fb: [u8], st: Chat, bone: bloom.Color, dim: bloom.Color) {
+    let px: f32 = 300.0f32
+    let py: f32 = 130.0f32
+    let pw: f32 = 400.0f32
+    let ph: f32 = 240.0f32
+    bloom.rrect(mut s, px, py, pw, ph, 8.0f32, bloom.col(18u8, 24u8, 31u8))
+    bloom.rstroke(mut s, px, py, pw, ph, 8.0f32, 1.5f32, bloom.col(79u8, 127u8, 122u8))
+    let _ = bloom.draw_text_top(mut s, fb.clone(), px + 14.0f32, py + 10.0f32, 11.0f32, "SETTINGS  Esc".clone(), dim.clone())
+    let _ = bloom.draw_text_top(mut s, fb.clone(), px + 16.0f32, py + 38.0f32, 12.0f32, "api: ${st.api_base}".clone(), bone.clone())
+    let _ = bloom.draw_text_top(mut s, fb.clone(), px + 16.0f32, py + 62.0f32, 12.0f32, "model: ${st.cur_model}".clone(), bone.clone())
+    let _ = bloom.draw_text_top(mut s, fb.clone(), px + 16.0f32, py + 86.0f32, 12.0f32, "models served: ${st.models.len()}".clone(), bone.clone())
+    let _ = bloom.draw_text_top(mut s, fb.clone(), px + 16.0f32, py + 110.0f32, 12.0f32, "store: ${st.store.path}".clone(), dim.clone())
+    let _ = bloom.draw_text_top(mut s, fb.clone(), px + 16.0f32, py + 134.0f32, 12.0f32, "sessions: ${st.sessions.len()}  pinned: ${st.store.pinned.len()}".clone(), dim.clone())
+}
+
+/// Commands shown in the Ctrl+K palette, filtered by substring `q`.
+fn palette_cmds(q: str) -> Vec<str> {
+    let all: Vec<str> = ["new chat".clone(), "models".clone(), "reload sessions".clone(), "settings".clone(), "quit".clone()]
+    if q.len() == 0u64 { return all }
+    let out: Vec<str> = []
+    let i: u64 = 0u64
+    while i < all.len() {
+        let c: str = all.get(i) ?? ""
+        if find_sub(c.clone(), q.clone(), 0u64) >= 0i64 { out.push(c.clone()) }
+        i += 1u64
+    }
+    out
 }
 
 /// Renders an assistant message body (markdown-lite) into the line/color buffers.
@@ -390,6 +464,13 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>) -> u8 needs 
         }
         if found { open_session(mut st, base.clone(), key.clone(), li) }
     }
+    st.api_base = base.clone()
+    match do_get("${base}/v1/models", key.clone()) {
+        .Ok(mbody) => { st.models = parse_models(mbody.clone()) }
+        .Err(_e) => { st.models = [] }
+    }
+    let stored_m: str = store_model(st.store.clone())
+    st.cur_model = pick_model(stored_m, st.models.clone(), model.clone())
 
     let ev: [u8; 192] = [0u8; 192]
     let running: bool = true
@@ -407,7 +488,75 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>) -> u8 needs 
             if ty == 2u8 {
                 let ks: u64 = X11.XLookupKeysym(ev, 0i32)
                 let ctrl: bool = (rd_i32(ev, 72u64) & 4i32) != 0i32
-                if ctrl && (ks == 110u64 || ks == 78u64) {
+                if st.show_models {
+                    if ks == 65307u64 { st.show_models = false }
+                    else if ks == 65362u64 && st.model_sel > 0u64 { st.model_sel -= 1u64 }
+                    else if ks == 65364u64 && st.model_sel + 1u64 < st.models.len() { st.model_sel += 1u64 }
+                    else if ks == 65293u64 {
+                        let mm: str = st.models.get(st.model_sel) ?? ""
+                        if mm.len() > 0u64 {
+                            st.cur_model = mm.clone()
+                            store_set_model(mut st.store, mm.clone())
+                            let _ = store_save(st.store.clone())
+                            st.status = "model · ${mm}".clone()
+                        }
+                        st.show_models = false
+                    }
+                    dirty = true
+                } else if st.palette {
+                    let cmds: Vec<str> = palette_cmds(st.pal_query.clone())
+                    if ks == 65307u64 { st.palette = false }
+                    else if ks == 65362u64 && st.pal_sel > 0u64 { st.pal_sel -= 1u64 }
+                    else if ks == 65364u64 && st.pal_sel + 1u64 < cmds.len() { st.pal_sel += 1u64 }
+                    else if ks == 65288u64 {
+                        if st.pal_query.len() > 0u64 { st.pal_query = drop_last(st.pal_query.clone()) }
+                    } else if ks == 65293u64 {
+                        let cmd: str = cmds.get(st.pal_sel) ?? ""
+                        st.palette = false
+                        st.pal_query = "".clone()
+                        if cmd == "new chat".clone() {
+                            st.session_id = "".clone()
+                            st.roles = []
+                            st.texts = []
+                            st.scroll = 0u64
+                            st.input = "".clone()
+                            st.live = "".clone()
+                            st.status = "new chat".clone()
+                        } else if cmd == "models".clone() {
+                            st.show_models = true
+                            st.model_sel = 0u64
+                        } else if cmd == "reload sessions".clone() {
+                            match do_get("${base}/api/sessions?limit=30", key.clone()) {
+                                .Ok(body) => {
+                                    st.sessions = parse_sessions(body.clone())
+                                    st.status = "sessions: ${st.sessions.len()}".clone()
+                                }
+                                .Err(e) => { st.status = "sessions unavailable: ${e}".clone() }
+                            }
+                        } else if cmd == "settings".clone() {
+                            st.settings = true
+                        } else if cmd == "quit".clone() {
+                            running = false
+                        }
+                    } else if ks >= 32u64 && ks <= 126u64 {
+                        let ch: Vec<u8> = [(ks).to_u8()]
+                        st.pal_query = "${st.pal_query}${ch.to_str() ?? ""}"
+                        st.pal_sel = 0u64
+                    }
+                    dirty = true
+                } else if st.settings {
+                    if ks == 65307u64 || ks == 65293u64 { st.settings = false }
+                    dirty = true
+                } else if ctrl && (ks == 107u64 || ks == 75u64) {
+                    st.palette = true
+                    st.pal_query = "".clone()
+                    st.pal_sel = 0u64
+                    dirty = true
+                } else if ctrl && (ks == 109u64 || ks == 77u64) {
+                    st.show_models = true
+                    st.model_sel = 0u64
+                    dirty = true
+                } else if ctrl && (ks == 110u64 || ks == 78u64) {
                     st.session_id = "".clone()
                     st.roles = []
                     st.texts = []
@@ -436,7 +585,7 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>) -> u8 needs 
                         st.status = "streaming…".clone()
                         st.live = "".clone()
                         blit_scene(d, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()))
-                        let body: str = with_stream_flag(chat_body_multi(model.clone(), st.roles.clone(), st.texts.clone(), st.session_id.clone()))
+                        let body: str = with_stream_flag(chat_body_multi(st.cur_model.clone(), st.roles.clone(), st.texts.clone(), st.session_id.clone()))
                         chat_send_stream(base.clone(), key.clone(), body.clone(), mut st, d, w, gc, vis, depth, fbytes.clone())
                         dirty = true
                     }

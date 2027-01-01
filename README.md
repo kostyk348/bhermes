@@ -113,6 +113,20 @@ orange input box with caret).
   `po` + `ng` render `hermes: pong`, request carries `"stream":true`, status `ok · 4 chars`),
   `scripts/smoke_window.sh` (JSON fallback path).
 
+## Desktop shell v0.4.2 — model picker, command palette, settings
+
+- `models.blood`: `parse_models` (`/v1/models` → ids from `data[].id`, `models[].id|name`, or a
+  `models:["a","b"]` string array, deduped) and `pick_model(stored, served, fallback)`;
+- **Ctrl+M** opens the model picker overlay (↑↓ select, Enter switches, ● marks the current model);
+  the choice is saved in the store (`"model"` field of `sessions.blood` `Store`, survives restarts) and
+  is used as `model` in every chat request;
+- **Ctrl+K** opens the command palette (`new chat`, `models`, `reload sessions`, `settings`, `quit`),
+  typed text filters the list, Enter runs it; **settings** shows api base, current model, served models
+  count, store path, sessions/pinned;
+- tests: `models_tests.blood` (6) → **52/52** with `blood test`; smoke: `scripts/smoke_palette.sh` →
+  `docs/models.png`, `docs/model_picked.png` (`model · deepseek-v4.1-flash`),
+  `docs/palette.png` (`COMMANDS > set` → `settings`), `docs/settings.png` (api/model/store/sessions).
+
 **Boundaries (v0.3.0):** single blocking request (the window freezes while the API answers — no worker
 thread yet), no scroll wheel, no text selection/clipboard, no IME, no resize handling, fixed 900×560,
 one font (DejaVuSans), no tool-approval UI (`/v1/runs` not used yet).
