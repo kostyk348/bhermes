@@ -92,6 +92,27 @@ received `"content":"hi"`, takes a screenshot (`magick import -window`), then **
 process → `SMOKE_WINDOW OK`. Screenshot: `docs/window.png` (header, `you: hi`, `hermes: pong from stub`,
 orange input box with caret).
 
+## Desktop shell v0.4.0 — sessions, markdown, live SSE
+
+- `window.blood` now has a **sessions sidebar** (`GET /api/sessions` → `parse_sessions`), click or
+  Tab+↑/↓+Enter opens a session (`GET /api/sessions/{id}/messages` → `parse_messages` into roles/texts),
+  wheel / PageUp-PageDown scroll the transcript, ↑/↓ recall input history, **Ctrl+N** starts a new chat,
+  pinned sessions show `★`, the last opened session is restored on start (`sessions.blood` store at
+  `~/.local/share/bhermes/store.json`).
+- **markdown-lite** (`md.blood`): assistant text goes through `md_lines` + `md_wrap` — `#`/`##`/`###`
+  amber headings, `-`/`*` bullets `• `, `>` quotes `▏`, fenced code green and verbatim, `**…**` and
+  backticks stripped on inline text.
+- **live SSE streaming** (`stream.blood`): `stream_open` → `http.Client.open` (POST with `"stream":true`,
+  `ClientTimeout.streaming()`), `stream_poll` feeds `Client.read_body` chunks into `sse_feed`
+  (`sse.blood`), tokens are drawn as they arrive into a `live` buffer; when the server answers a plain
+  JSON body (no SSE events) the text falls back to `reply_text(raw)`.
+- tests: `sse_tests.blood` (11), `md_tests.blood` (9), `sessions_tests.blood` (8), `stream_tests.blood`
+  (7) → **46/46** with `blood test`;
+- smokes: `scripts/smoke_sessions.sh` → `docs/sessions.png` (sidebar 2 rows + ★, `2 messages`, headings,
+  bullets, quote, code block), `scripts/smoke_stream.sh` → `docs/stream_chat.png` (SSE stub: two deltas
+  `po` + `ng` render `hermes: pong`, request carries `"stream":true`, status `ok · 4 chars`),
+  `scripts/smoke_window.sh` (JSON fallback path).
+
 **Boundaries (v0.3.0):** single blocking request (the window freezes while the API answers — no worker
 thread yet), no scroll wheel, no text selection/clipboard, no IME, no resize handling, fixed 900×560,
 one font (DejaVuSans), no tool-approval UI (`/v1/runs` not used yet).

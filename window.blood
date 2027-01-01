@@ -57,11 +57,12 @@ pub struct Chat {
     hist: Vec<str>
     hist_pos: i64
     store: Store
+    live: str
 }
 
 fn chat_new(store_path: str) -> Chat needs { std.sys.Fs } {
     let st0: Store = store_load(store_path)
-    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64, store: st0 }
+    Chat { sessions: [], sel_sess: 0u64, session_id: "", roles: [], texts: [], input: "", status: "type a message, Enter sends, Tab sidebar, Esc quits".clone(), scroll: 0u64, focus_sidebar: false, hist: [], hist_pos: -1i64, store: st0, live: "".clone() }
 }
 
 
@@ -222,26 +223,16 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
                 k += 1u64
             }
         } else {
-            lines.push("hermes:".clone())
-            colors.push(dim.clone())
-            let mds: Vec<MdLine> = md_lines(body.clone())
-            let mi: u64 = 0u64
-            while mi < mds.len() {
-                let ml: MdLine = mds.get(mi) ?? MdLine { text: "".clone(), style: "text".clone() }
-                let cc: bloom.Color = md_color(ml.style.clone(), bone.clone(), dim.clone())
-                let wrapped: Vec<str> = md_wrap(ml.clone(), fb.clone(), 13.0f32, area_w - 24.0f32)
-                let k: u64 = 0u64
-                while k < wrapped.len() {
-                    lines.push(wrapped.get(k) ?? "")
-                    colors.push(cc.clone())
-                    k += 1u64
-                }
-                mi += 1u64
-            }
+            push_md(mut lines, mut colors, body.clone(), fb.clone(), area_w, bone.clone(), dim.clone())
         }
         lines.push("".clone())
         colors.push(dim.clone())
         i += 1u64
+    }
+    if st.live.len() > 0u64 {
+        push_md(mut lines, mut colors, st.live.clone(), fb.clone(), area_w, bone.clone(), dim.clone())
+        lines.push("".clone())
+        colors.push(dim.clone())
     }
     let row_h: f32 = 20.0f32
     let max_rows: u64 = 21u64
@@ -272,6 +263,26 @@ pub fn chat_frame(st: Chat, fbytes: Vec<u8>) -> bloom.Scene {
     bloom.pop_clip(mut s)
     let _ = bloom.draw_text_top(mut s, fb.clone(), bx, 508.0f32, 11.0f32, st.status.clone(), dim.clone())
     s
+}
+
+/// Renders an assistant message body (markdown-lite) into the line/color buffers.
+fn push_md(mut lines: Vec<str>, mut colors: Vec<bloom.Color>, body: str, fb: [u8], area_w: f32, bone: bloom.Color, dim: bloom.Color) {
+    lines.push("hermes:".clone())
+    colors.push(dim.clone())
+    let mds: Vec<MdLine> = md_lines(body.clone())
+    let mi: u64 = 0u64
+    while mi < mds.len() {
+        let ml: MdLine = mds.get(mi) ?? MdLine { text: "".clone(), style: "text".clone() }
+        let cc: bloom.Color = md_color(ml.style.clone(), bone.clone(), dim.clone())
+        let wrapped: Vec<str> = md_wrap(ml.clone(), fb.clone(), 13.0f32, area_w - 24.0f32)
+        let k: u64 = 0u64
+        while k < wrapped.len() {
+            lines.push(wrapped.get(k) ?? "")
+            colors.push(cc.clone())
+            k += 1u64
+        }
+        mi += 1u64
+    }
 }
 
 fn md_color(style: str, bone: bloom.Color, dim: bloom.Color) -> bloom.Color {
@@ -422,22 +433,11 @@ pub fn run_window(base: str, key: str, model: str, fbytes: Vec<u8>) -> u8 needs 
                         st.hist_pos = -1i64
                         st.input = "".clone()
                         st.scroll = 0u64
-                        st.status = "thinking…".clone()
+                        st.status = "streaming…".clone()
+                        st.live = "".clone()
                         blit_scene(d, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()))
-                        let body: str = chat_body_multi(model.clone(), st.roles.clone(), st.texts.clone(), st.session_id.clone())
-                        match do_post_json("${base}/v1/chat/completions", key.clone(), body.clone()) {
-                            .Ok(resp) => {
-                                let answer: str = reply_text(resp)
-                                st.roles.push("assistant".clone())
-                                st.texts.push(answer.clone())
-                                st.status = "ok · ${answer.len()} chars".clone()
-                            }
-                            .Err(e) => {
-                                st.roles.push("assistant".clone())
-                                st.texts.push("(error) ${e}".clone())
-                                st.status = "error".clone()
-                            }
-                        }
+                        let body: str = with_stream_flag(chat_body_multi(model.clone(), st.roles.clone(), st.texts.clone(), st.session_id.clone()))
+                        chat_send_stream(base.clone(), key.clone(), body.clone(), mut st, d, w, gc, vis, depth, fbytes.clone())
                         dirty = true
                     }
                 } else if ks == 65288u64 {
@@ -514,4 +514,44 @@ fn contains_str(v: Vec<str>, x: str) -> bool {
         i += 1u64
     }
     hit
+}
+
+/// Sends one chat turn over the streaming transport: tokens are drawn as they arrive.
+/// Falls back to reply_text() when the server answered with a plain JSON body (no SSE events).
+fn chat_send_stream(base: str, key: str, body: str, mut st: Chat, dp: u64, w: u64, gc: u64, vis: u64, depth: u64, fbytes: Vec<u8>) needs { http.Client, std.sys.Clock, bhermes.X11 } {
+    match stream_open(base.clone(), key.clone(), body.clone()) {
+        .Err(e) => {
+            st.status = "stream failed: ${e}".clone()
+            st.roles.push("assistant".clone())
+            st.live = "".clone()
+            st.texts.push("(error) ${e}".clone())
+        }
+        .Ok(s0) => {
+            let s: Stream = s0
+            let live: bool = true
+            while live {
+                let got: bool = stream_poll(mut s, 4096u64)
+                if got {
+                    let dlt: str = stream_take_delta(mut s)
+                    st.live = "${st.live}${dlt}"
+                    blit_scene(dp, w, gc, vis, depth, mut chat_frame(st.clone(), fbytes.clone()))
+                }
+                if stream_done(mut s) { live = false }
+            }
+            let fin_text: str = stream_text_copy(mut s)
+            let raw: str = stream_raw_copy(mut s)
+            let fl: bool = stream_failed(mut s)
+            stream_close(move s)
+            let ftxt: str = if fin_text.len() > 0u64 { fin_text.clone() } else { reply_text(raw.clone()) }
+            st.live = "".clone()
+            st.roles.push("assistant".clone())
+            if ftxt.len() == 0u64 && fl {
+                st.status = "stream failed".clone()
+                st.texts.push("(error) stream failed".clone())
+            } else {
+                st.status = "ok · ${ftxt.len()} chars".clone()
+                st.texts.push(ftxt.clone())
+            }
+        }
+    }
 }

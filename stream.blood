@@ -1,0 +1,145 @@
+// stream.blood — live SSE streaming for chat completions over http.Client.open/read_body.
+// The pure part (SseAcc/sse_feed/with_stream_flag) is unit-tested; the transport part
+// (Stream/stream_open/stream_poll) is exercised by the window smoke.
+namespace bhermes
+
+/// Accumulator for a growing SSE byte stream: raw body, partial line buffer, parsed text.
+pub struct SseAcc {
+    pending: str
+    offset: u64
+    raw: str
+    text: str
+    delta: str
+    finished: bool
+}
+
+pub fn sse_acc_new() -> SseAcc {
+    SseAcc { pending: "".clone(), offset: 0u64, raw: "".clone(), text: "".clone(), delta: "".clone(), finished: false }
+}
+
+/// Appends `chunk` to the stream, parses complete SSE events, collects delta text.
+/// Returns true when new text arrived; sets `delta` to just the new part and `finished` on `done`.
+pub fn sse_feed(mut a: SseAcc, chunk: str, done: bool) -> bool {
+    a.raw = "${a.raw}${chunk}"
+    a.pending = "${a.pending}${chunk}"
+    let before: u64 = a.text.len()
+    let parsed: (Vec<SseEvent>, u64) = sse_parse_chunk(a.pending.clone(), a.offset)
+    a.offset = parsed.1
+    let evs: Vec<SseEvent> = parsed.0
+    let i: u64 = 0u64
+    while i < evs.len() {
+        let ev: SseEvent = evs.get(i) ?? SseEvent { event: "".clone(), data: "".clone() }
+        let d: str = sse_delta_text(ev.data.clone())
+        if d.len() > 0u64 { a.text = "${a.text}${d}" }
+        i += 1u64
+    }
+    if done { a.finished = true }
+    a.delta = byte_tail(a.text.clone(), before)
+    a.text.len() > before
+}
+
+/// Bytes of `s` from `from` to the end.
+fn byte_tail(s: str, from: u64) -> str {
+    let b: [u8] = s.clone()
+    let out: Vec<u8> = []
+    let i: u64 = from
+    while i < b.len() {
+        out.push(b[i])
+        i += 1u64
+    }
+    out.to_str() ?? ""
+}
+
+/// Turns an OpenAI chat body `{...}` into a streaming one (`"stream":true` before the last `}`).
+pub fn with_stream_flag(body: str) -> str {
+    let b: [u8] = body.clone()
+    if b.len() == 0u64 { return body.clone() }
+    if b[b.len() - 1u64] != 125u8 { return body.clone() }
+    let out: Vec<u8> = []
+    let i: u64 = 0u64
+    while i < b.len() - 1u64 {
+        out.push(b[i])
+        i += 1u64
+    }
+    let head: str = out.to_str() ?? ""
+    "${head},\"stream\":true}"
+}
+
+/// A live streaming response: the linear body handle plus the SSE accumulator.
+pub struct Stream {
+    handle: http.BodyHandle
+    acc: SseAcc
+    failed: str
+    status: u16
+}
+
+/// Opens `POST ${base}/v1/chat/completions` with `body` and returns the streaming response.
+pub fn stream_open(base: str, key: str, body: str) -> Result<Stream, str> needs { http.Client } {
+    let url: str = "${base}/v1/chat/completions"
+    let r0 = http.ClientRequest.post(url.clone()).with_json_body(body.clone()).with_timeout(http.ClientTimeout.streaming())
+    let r1: http.ClientRequest = if key.len() > 0u64 { try { r0.clone().with_bearer(key.clone())? } catch { _ => r0.clone() } } else { r0.clone() }
+    let opened: http.OpenedResponse = try {
+        http.Client.open(r1)?
+    } catch {
+        http.ClientError.Request { .. } => return .Err("cannot reach ${url}".clone()),
+        _ => return .Err("stream open failed".clone()),
+    }
+    let parts: (u16, http.ClientHeaders, http.BodyHandle) = http.OpenedResponse.into_parts(opened)
+    let code: u16 = parts.0
+    let h: http.BodyHandle = parts.2
+    if code != 200u16 {
+        http.Client.close_body_quiet(move h)
+        return .Err("HTTP ${code}".clone())
+    }
+    .Ok(Stream { handle: h, acc: sse_acc_new(), failed: "".clone(), status: code })
+}
+
+/// Reads one wire chunk, feeds the SSE parser. Returns true when new text arrived.
+pub fn stream_poll(mut s: Stream, max_bytes: u64) -> bool needs { http.Client } {
+    if s.acc.finished { return false }
+    let res: Result<http.ClientBodyChunk, str> = try {
+        .Ok(http.Client.read_body(mut s.handle, max_bytes)?)
+    } catch {
+        _ => .Err("read failed".clone()),
+    }
+    match res {
+        .Err(e) => {
+            s.failed = e.clone()
+            s.acc.finished = true
+            false
+        }
+        .Ok(ch) => {
+            let txt: str = try { std.bytes.to_str(ch.data.view_of())? } catch { _ => "".clone() }
+            let dn: bool = ch.done
+            sse_feed(mut s.acc, txt.clone(), dn)
+        }
+    }
+}
+
+pub fn stream_done(mut s: Stream) -> bool {
+    s.acc.finished
+}
+
+pub fn stream_failed(mut s: Stream) -> bool {
+    s.failed.len() > 0u64
+}
+
+/// Returns the text produced since the last call (clears `delta`).
+pub fn stream_take_delta(mut s: Stream) -> str {
+    let d: str = s.acc.delta.clone()
+    s.acc.delta = "".clone()
+    d
+}
+
+pub fn stream_text_copy(mut s: Stream) -> str {
+    s.acc.text.clone()
+}
+
+pub fn stream_raw_copy(mut s: Stream) -> str {
+    s.acc.raw.clone()
+}
+
+/// Releases the body handle.
+pub fn stream_close(move s: Stream) needs { http.Client } {
+    http.Client.close_body_quiet(move s.handle)
+}

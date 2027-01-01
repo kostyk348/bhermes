@@ -1,0 +1,66 @@
+// stream_tests.blood — unit tests for the streaming accumulator (pure part of stream.blood).
+namespace bhermes
+
+test "with_stream_flag adds stream:true before the last brace" {
+    assert with_stream_flag("{\"model\":\"m\"}".clone()) == "{\"model\":\"m\",\"stream\":true}"
+    assert with_stream_flag("not json".clone()) == "not json"
+    assert with_stream_flag("".clone()) == ""
+}
+
+test "sse_feed collects deltas across chunk splits" {
+    let a: SseAcc = sse_acc_new()
+    let c1: str = "data: {\"choices\":[{\"delta\":{\"content\":\"Hel"
+    let got1: bool = sse_feed(mut a, c1.clone(), false)
+    assert !got1
+    let c2: str = "lo\"}}]}\n\n"
+    let got2: bool = sse_feed(mut a, c2.clone(), false)
+    assert got2
+    assert a.text == "Hello"
+    assert a.delta == "Hello"
+}
+
+test "sse_feed ignores [DONE] and sets finished on done" {
+    let a: SseAcc = sse_acc_new()
+    let _ = sse_feed(mut a, "data: [DONE]\n\n".clone(), true)
+    assert a.text == ""
+    assert a.finished
+    assert sse_feed(mut a, "data: more\n\n".clone(), false) == false
+}
+
+test "sse_feed accumulates several events and keeps raw body" {
+    let a: SseAcc = sse_acc_new()
+    let body: str = "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"c\"}}]}\n\n"
+    let got: bool = sse_feed(mut a, body.clone(), true)
+    assert got
+    assert a.text == "abc"
+    assert a.delta == "abc"
+    assert a.raw == body
+    assert a.finished
+}
+
+test "sse_feed delta is only the new part on the second call" {
+    let a: SseAcc = sse_acc_new()
+    let _ = sse_feed(mut a, "data: {\"choices\":[{\"delta\":{\"content\":\"one\"}}]}\n\n".clone(), false)
+    assert a.delta == "one"
+    let _ = sse_feed(mut a, "data: {\"choices\":[{\"delta\":{\"content\":\"two\"}}]}\n\n".clone(), false)
+    assert a.text == "onetwo"
+    assert a.delta == "two"
+}
+
+test "sse_feed on a plain JSON body yields no text but keeps raw" {
+    let a: SseAcc = sse_acc_new()
+    let body: str = "{\"choices\":[{\"message\":{\"content\":\"pong\"}}]}"
+    let got: bool = sse_feed(mut a, body.clone(), true)
+    assert !got
+    assert a.text == ""
+    assert a.raw == body
+    assert a.finished
+}
+
+test "sse_feed skips events without a delta content" {
+    let a: SseAcc = sse_acc_new()
+    let _ = sse_feed(mut a, "data: {\"choices\":[{\"delta\":{}}]}\n\n".clone(), false)
+    assert a.text == ""
+    let _ = sse_feed(mut a, "data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n".clone(), false)
+    assert a.text == "x"
+}

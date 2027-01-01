@@ -70,7 +70,7 @@ Electron → Blood mapping:
 |---|---|---|
 | **M0** | X11 window + blit + keys, bloom frames | ✅ `bx11` v0.1.0, `bloom` v0.11.0, `bhermes` window v0.3.0 |
 | **M1** | sessions sidebar (GET /api/sessions), open session (GET …/messages), scroll, input history, Ctrl+N, clicks, pinned ★, restore last session | ✅ `bhermes` v0.4.0, `scripts/smoke_sessions.sh` + `docs/sessions.png` |
-| **M2** | SSE streaming parser (`sse.blood`: `sse_parse_chunk`, `sse_delta_text`, `sse_full_text`, 11 tests) — transport wiring still todo | ⚙ parser ✅, stream transport ⏳ |
+| **M2** | SSE streaming end-to-end: `sse.blood` (11 tests) + `stream.blood` (`stream_open` via `http.Client.open`, `stream_poll` via `Client.read_body`, live token rendering, JSON fallback) | ✅ `smoke_stream.sh` + `docs/stream_chat.png` |
 | **M3** | markdown-lite (`md.blood`: `md_lines`, `md_wrap`, 9 tests) — wired into `chat_frame` (headings amber, bullets, quote, code green) | ✅ |
 | **M4** | session store (`sessions.blood`: load/save, last session, pin toggle, api create/delete/rename, 8 tests) — wired: last session restored on start, ★ pinned | ✅ |
 | **M5** | models picker (`/v1/models`), settings view (profile, API url/key, theme), command palette (Ctrl+K) | todo |
